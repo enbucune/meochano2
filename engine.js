@@ -647,24 +647,25 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
    const up=()=>{w.removeEventListener('pointermove',mv);w.classList.remove('scrub');if(moved)autoCommit()};w.addEventListener('pointermove',mv);w.addEventListener('pointerup',up,{once:true});w.addEventListener('pointercancel',up,{once:true})})}return r}}
 
 // ======================= 3D thật: nhân vật có skin + bối cảnh + bóng đổ, render ngay trong cảnh này =======================
-// Mọi công cụ (chọn khớp, vòng xoay XYZ, IK, kéo keyframe, ghost/trail) vẫn chạy trên khung ams vô hình;
-// nhân vật 3D bám theo khung đó từng frame. Khung ams của nhân vật đang chọn hiện mờ để thấy khớp.
+// Đây là chế độ xem duy nhất: khung ams chạy ẩn làm bộ điều khiển (dữ liệu, IK, khoá chân),
+// còn mọi thứ người dùng thấy và bấm (chọn khớp, vòng xoay XYZ, đánh dấu) bám theo xương của nhân vật 3D.
 {
  const ENVS=[['studio','Studio'],['dojo','Võ đường'],['day','Ban ngày'],['dusk','Hoàng hôn'],['night','Đêm trăng']];
- let on=false,lib=null,loading=null,stage=null,group3d=null,propKey='',exporting3d=false;
+ let charKey='',on=true,lib=null,loading=null,stage=null,group3d=null,propKey='',exporting3d=false;
  const rigs=new Map(),templates=new Map(),assign=new Map();
- const xray=new T.MeshBasicMaterial({color:0x8fd8ff,transparent:true,opacity:.3,depthTest:false,depthWrite:false,toneMapped:false});
- const xrayJoint=new T.MeshBasicMaterial({color:0xffd84a,transparent:true,opacity:.95,depthTest:false,depthWrite:false,toneMapped:false});
+  const markScene=new T.Scene(),markGeo=new T.SphereGeometry(1,20,14);
+ const markSel=new T.Mesh(markGeo,new T.MeshBasicMaterial({color:0xffd84a,depthTest:false,depthWrite:false,toneMapped:false}));
+ const markHov=new T.Mesh(markGeo,new T.MeshBasicMaterial({color:0x8fd8ff,transparent:true,opacity:.75,depthTest:false,depthWrite:false,toneMapped:false}));
+ markScene.add(markSel,markHov);
  const _p=new T.Vector3(),_q=new T.Quaternion(),_s=new T.Vector3();
  // ---- thanh công cụ ----
- const css=document.createElement('style');css.textContent='#p3dBar{display:none;gap:6px;align-items:center}#p3dBar.on{display:flex}#p3dBtn.on{background:#1f5f99;border-color:var(--accent)}#p3dBar select{max-width:130px}';document.head.append(css);
- const btn=document.createElement('button');btn.id='p3dBtn';btn.textContent='🎬 3D thật';btn.title='Xem và chỉnh cảnh bằng nhân vật 3D có ánh sáng, bóng đổ. Mọi công cụ chỉnh vẫn dùng được; Ghi video sẽ xuất bản 3D theo từng frame.';
- const bar=document.createElement('div');bar.id='p3dBar';
+ const css=document.createElement('style');css.textContent='#p3dBar{display:flex;gap:6px;align-items:center}#p3dBar select{max-width:130px}label:has(#showOutlines),label:has(#showParts){display:none}';document.head.append(css);
+  const bar=document.createElement('div');bar.id='p3dBar';
  const envSel=document.createElement('select');envSel.title='Bối cảnh 3D';for(let [v,l] of ENVS)envSel.append(new Option(l,v));
  const charBox=document.createElement('span');charBox.style.cssText='display:flex;gap:4px';
  const file=document.createElement('input');file.type='file';file.accept='.glb,.fbx';file.hidden=true;
  const addBtn=document.createElement('button');addBtn.textContent='+ Nhân vật';addBtn.title='Nạp nhân vật Mixamo (.fbx "With Skin" hoặc .glb) cho nhân vật đang chọn';
- bar.append(envSel,charBox,addBtn,file);$('record').parentElement.before(bar);$('record').before(btn);
+ bar.append(envSel,charBox,addBtn,file);$('record').parentElement.before(bar);$('record').title='Xuất video 3D theo từng frame (khổ chọn ở tab Xuất)';
  const say=m=>{$('status').textContent=m};
  function renderChars(){charBox.replaceChildren();for(let a of actors){let s=document.createElement('select');s.title='Model của nhân vật '+a.spec.id;for(let m of templates.keys())s.append(new Option(a.spec.id+': '+m,m));s.value=assign.get(a.spec.id)||'Xbot';s.onchange=()=>{assign.set(a.spec.id,s.value);s.blur();invalidate()};charBox.append(s)}}
  // ---- nạp thư viện 3D (chỉ khi bật lần đầu) ----
@@ -683,6 +684,17 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
  function rigFor(a){let name=templates.has(assign.get(a.spec.id))?assign.get(a.spec.id):'Xbot',key=name+'|'+a.spec.color,r=rigs.get(a.spec.id);if(r&&r.key===key)return r.rig;if(r){group3d.remove(r.rig.wrap)}
   let t=templates.get(name),rig;try{rig=lib.R.createRig(lib.SU.clone(t.object))}catch(e){say(a.spec.id+': '+e.message);assign.delete(a.spec.id);t=templates.get('Xbot');rig=lib.R.createRig(lib.SU.clone(t.object))}
   tint(rig,a.spec,t.kind);envIntensity(rig.wrap);group3d.add(rig.wrap);rigs.set(a.spec.id,{rig,key});return rig}
+ // Xương 3D tương ứng với một khớp ams (để chọn, đặt vòng xoay, đánh dấu).
+ function boneFor(rig,n){let b=rig.bones,m;if(!n)return null;
+  if(n==='hips')return b.Hips;if(n==='spine')return b.Spine;if(n==='chest')return b.Spine1||b.Spine;if(n==='neck')return b.Neck;if(n==='head')return b.Head;
+  if((m=/^([LR])_(\w+?)$/.exec(n))){let S=m[1]==='L'?'Left':'Right',j=m[2],f;
+   if((f=/^finger(\d)_(\d)$/.exec(j)))return b[S+'Hand'+['Thumb','Index','Middle','Ring','Pinky'][+f[1]]+(+f[2]+1)]||b[S+'Hand'];
+   if(/^toe/.test(j))return b[S+'ToeBase']||b[S+'Foot'];
+   return b[S+{clavicle:'Shoulder',shoulder:'Arm',elbow:'ForeArm',forearm:'ForeArm',wrist:'Hand',hip:'UpLeg',knee:'Leg',ankle:'Foot'}[j]]||null}
+  return null}
+ function jointPos3D(actorId,n,out=new T.Vector3()){let r=rigs.get(actorId),b=r&&boneFor(r.rig,n);return b?b.getWorldPosition(out):null}
+ // Tô sáng nhẹ nhân vật đang chọn / đang trỏ chuột.
+ function glow(rig,level){if(rig.glow===level)return;rig.glow=level;let c=level===2?0x16324a:level===1?0x0b1824:0;rig.model.traverse(o=>{if(o.isMesh)for(let m of [].concat(o.material))if(m.emissive)m.emissive.setHex(c)})}
  function worldOf(a){let pos={},q={};for(let [n,g] of Object.entries(a.joints)){g.matrixWorld.decompose(_p,_q,_s);pos[n]=_p.toArray();q[n]=_q.toArray()}return {pos,q}}
  // ---- render ----
  function render3D(){if(!lib||!templates.has('Xbot')){renderOutlined();return}
@@ -690,20 +702,19 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
   let alive=new Set(),center=new T.Vector3(),n=0,hipsPts=[];
   for(let a of actors){let rig=rigFor(a),w=worldOf(a);alive.add(a.spec.id);lib.R.applyPose(rig,w,nm=>{let g=a.joints[nm];return g?[g.rotation.x/rad,g.rotation.y/rad,g.rotation.z/rad]:null});center.add(_p.fromArray(w.pos.hips));hipsPts.push(w.pos.hips);n++}
   for(let [id,r] of rigs)if(!alive.has(id)){group3d.remove(r.rig.wrap);rigs.delete(id)}
+  let ak=[...alive].join(',');if(ak!==charKey){charKey=ak;renderChars()}
+  for(let [id,r] of rigs)glow(r.rig,recording?0:selected?.actor===id?2:hover?.actor===id?1:0);
   let pk=JSON.stringify((project.objects||[]).map(o=>[o.name,o.desc,o.color]));if(pk!==propKey){propKey=pk;stage.buildProps(project.objects);envIntensity(stage.propGroup)}
   stage.updateProps(props.map(o=>({pos:o.position.toArray(),q:o.quaternion.toArray(),size:o.scale.toArray()})));
   if(n){center.divideScalar(n);center.y=0;let r=1;for(let h of hipsPts)r=Math.max(r,Math.hypot(h[0]-center.x,h[2]-center.z)+1.2);stage.fitShadow(center,r)}
   const hidden=[];for(let a of actors)a.root.traverse(o=>{if(o.isMesh&&o.visible){o.visible=false;hidden.push(o)}});for(let o of props)if(o.visible){o.visible=false;hidden.push(o)}
   const bg=scene.background,fog=scene.fog,env=scene.environment,tm=renderer.toneMapping,te=renderer.toneMappingExposure,gv=grid.visible,ac=renderer.autoClear;
   try{scene.background=stage.scene.background;scene.fog=stage.scene.fog;scene.environment=stage.scene.environment;grid.visible=false;group3d.visible=true;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=LS.exposure;applyLights(center);renderer.setRenderTarget(null);renderer.render(scene,camera);
-   // khung ams mờ của nhân vật đang chọn / đang trỏ chuột
-   let ids=new Set(recording?[]:[selected?.actor,hover?.actor].filter(Boolean));
-   if(ids.size){group3d.visible=false;scene.background=null;scene.fog=null;renderer.autoClear=false;let shown=[];
-    for(let a of actors)if(ids.has(a.spec.id))a.root.traverse(o=>{if(o.isMesh){o.visible=true;shown.push(o)}});
-    scene.overrideMaterial=xray;renderer.render(scene,camera);
-    let jn=selected?.kind==='joint'?selected.name:hover?.kind==='joint'?hover.name:null;
-    if(jn){for(let o of shown)o.visible=o.userData.joint===jn;scene.overrideMaterial=xrayJoint;renderer.render(scene,camera)}
-    for(let o of shown)o.visible=false}
+   // đánh dấu khớp đang chọn / đang trỏ trên thân 3D
+   if(!recording){let sj=selected?.kind==='joint'?jointPos3D(selected.actor,selected.name,markSel.position):null,hj=hover?.kind==='joint'&&!(selected?.actor===hover.actor&&selected?.name===hover.name)?jointPos3D(hover.actor,hover.name,markHov.position):null;
+    markSel.visible=!!sj;markHov.visible=!!hj;
+    for(let m of [markSel,markHov])if(m.visible)m.scale.setScalar(Math.max(.012,camera.position.distanceTo(m.position)*.012));
+    if(sj||hj){renderer.autoClear=false;renderer.toneMapping=T.NoToneMapping;renderer.render(markScene,camera)}}
   }finally{scene.overrideMaterial=null;scene.background=bg;scene.fog=fog;scene.environment=env;renderer.toneMapping=tm;renderer.toneMappingExposure=te;grid.visible=gv;group3d.visible=false;renderer.autoClear=ac;for(let o of hidden)o.visible=true}}
 
  // ---- Ánh sáng (lưu trên trình duyệt) ----
@@ -746,7 +757,7 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
   invalidate()},{capture:true,passive:false});
  // Nhấp đúp: lấy chỗ nhấp (nhân vật / khớp / vật thể) làm tâm xoay camera.
  canvas.addEventListener('dblclick',e=>{if(!project||recording)return;let s=pick(e),p=new T.Vector3();
-  if(s?.g){s.g.getWorldPosition(p);if(s.kind==='actor')p.y+=1}else{let r=canvas.getBoundingClientRect();ray3.setFromCamera(ptr3.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera);if(!ray3.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),p))return}
+  if(s?.g){if(!(s.kind==='joint'&&jointPos3D(s.actor,s.name,p)))s.g.getWorldPosition(p);if(s.kind==='actor')p.y+=1}else{let r=canvas.getBoundingClientRect();ray3.setFromCamera(ptr3.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera);if(!ray3.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),p))return}
   let state=cameraForEdit(),eye=cameraPosition(state);state[3]=p.x;state[4]=p.y;state[5]=p.z;let d=Math.hypot(eye[0]-p.x,eye[1]-p.y,eye[2]-p.z);state[2]=Math.max(.6,Math.min(d,6));
   let back=[eye[0]-p.x,eye[1]-p.y,eye[2]-p.z].map(v=>v/(d||1));state[1]=Math.asin(Math.max(-1,Math.min(1,back[1])))/rad;state[0]=Math.atan2(back[0],back[2])/rad;
   $('status').textContent='Tâm xoay camera: '+(s?.label||'mặt sàn')+' · F để lấy nét vùng đang chọn';invalidate()});
@@ -756,18 +767,28 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
  const THICK=[[/^(hips|spine|chest)$/,.16],[/^head$|^neck$/,.11],[/shoulder$|clavicle$/,.065],[/elbow$|forearm$/,.055],[/wrist$/,.05],[/_hip$/,.09],[/knee$/,.07],[/ankle$/,.06]];
  const thick=n=>{for(let [re,v] of THICK)if(re.test(n))return v;return .03};
  const sa=new T.Vector3(),sb=new T.Vector3();
+ const PICK=[['hips','Hips','Spine'],['spine','Spine','Spine1'],['chest','Spine1','Neck'],['neck','Neck','Head'],['head','Head','HeadTopEnd'],
+  ...['L','R'].flatMap(s=>{let S=s==='L'?'Left':'Right';return [[s+'_clavicle',S+'Shoulder',S+'Arm'],[s+'_shoulder',S+'Arm',S+'ForeArm'],[s+'_elbow',S+'ForeArm',S+'Hand'],[s+'_wrist',S+'Hand',S+'HandMiddle1'],[s+'_hip',S+'UpLeg',S+'Leg'],[s+'_knee',S+'Leg',S+'Foot'],[s+'_ankle',S+'Foot',S+'ToeBase']]})];
  function pick3D(e){let r=canvas.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,best=null;
   const toScreen=v=>{let p=v.clone().project(camera);return {x:(p.x+1)/2*r.width,y:(1-p.y)/2*r.height,z:p.z}};
-  for(let a of actors)for(let [n,par] of RIG){if(!par||/finger|toe/.test(n)||!a.joints[n]||!a.joints[par])continue;
-   a.joints[par].getWorldPosition(sa);a.joints[n].getWorldPosition(sb);let A=toScreen(sa),B=toScreen(sb);if(A.z>1||B.z>1)continue;
-   let dx=B.x-A.x,dy=B.y-A.y,L=dx*dx+dy*dy,u=L?Math.max(0,Math.min(1,((mx-A.x)*dx+(my-A.y)*dy)/L)):0,px=A.x+u*dx,py=A.y+u*dy,d=Math.hypot(mx-px,my-py);
-   let mid=sa.clone().lerp(sb,u),dist=camera.position.distanceTo(mid),rad3=thick(par)*r.height/(2*dist*Math.tan(camera.fov*Math.PI/360));
-   if(d>rad3+3)continue;let score=dist+d/Math.max(1,rad3)*.05;if(!best||score<best.score)best={score,dist,a,name:par}}
+  for(let a of actors){let rr=rigs.get(a.spec.id);if(!rr)continue;let b=rr.rig.bones,sc=rr.rig.wrap.scale.x;
+   for(let [n,ka,kb] of PICK){let A0=b[ka],B0=b[kb];if(!A0||!a.joints[n])continue;A0.getWorldPosition(sa);if(B0)B0.getWorldPosition(sb);else sb.copy(sa).add(new T.Vector3(0,.18,0));
+    if(n==='head'&&!b.HeadTopEnd)sb.copy(sa).add(new T.Vector3(0,.18,0));
+    let A=toScreen(sa),B=toScreen(sb);if(A.z>1||B.z>1)continue;
+    let dx=B.x-A.x,dy=B.y-A.y,L=dx*dx+dy*dy,u=L?Math.max(0,Math.min(1,((mx-A.x)*dx+(my-A.y)*dy)/L)):0,px=A.x+u*dx,py=A.y+u*dy,d=Math.hypot(mx-px,my-py);
+    let mid=sa.clone().lerp(sb,u),dist=camera.position.distanceTo(mid),rad3=thick(n)*r.height/(2*dist*Math.tan(camera.fov*Math.PI/360));
+    if(d>rad3+3)continue;let score=dist+d/Math.max(1,rad3)*.05;if(!best||score<best.score)best={score,dist,a,name:n}}}
   if(!best)return null;ray3.setFromCamera(ptr3.set(mx/r.width*2-1,-my/r.height*2+1),camera);let propHit=ray3.intersectObjects(props,false)[0];if(propHit&&propHit.distance<best.dist-.25)return null;
   return {kind:'joint',actor:best.a.spec.id,name:best.name,g:best.a.joints[best.name],label:best.a.spec.id+' / '+best.name}}
- {const basePick=pick;pick=function(e){if(on&&lib){let s=pick3D(e);if(s)return s}return basePick(e)}}
+ // Vòng xoay XYZ đặt tại khớp của thân 3D (dữ liệu vẫn ghi vào khớp ams tương ứng).
+ {const gUpd=gizmo.updateMatrixWorld;gizmo.updateMatrixWorld=function(force){gUpd.call(this,force);
+   if(!lib||!this.object||selected?.kind!=='joint'||this.object!==selected.g)return;
+   if(!jointPos3D(selected.actor,selected.name,this.worldPosition))return;
+   this.eye.copy(this.cameraPosition).sub(this.worldPosition).normalize();T.Object3D.prototype.updateMatrixWorld.call(this,force)}}
+ // Khi 3D đã sẵn sàng: chỉ chọn theo thân 3D hoặc vật thể; khung que ẩn không còn bắt chuột.
+ {const basePick=pick;pick=function(e){if(lib&&templates.has('Xbot')){let s=pick3D(e);if(s)return s;let h=pickRay(e);return h?.kind==='object'?h:null}return basePick(e)}}
  // ---- bật / tắt ----
- btn.onclick=async()=>{on=!on;btn.classList.toggle('on',on);bar.classList.toggle('on',on);btn.blur();invalidate();if(on){try{await init();renderChars()}catch(e){on=false;btn.classList.remove('on');bar.classList.remove('on')}}else say('Đã tắt 3D')};
+ init().then(()=>{renderChars();invalidate()}).catch(()=>{});
  envSel.onchange=()=>{envSel.blur();if(stage)setEnv(envSel.value)};
  addBtn.onclick=()=>file.click();
  file.onchange=async()=>{let f=file.files[0];file.value='';if(!f||!lib)return;let name=f.name.replace(/\.(glb|fbx)$/i,''),url=URL.createObjectURL(f);say('Đang nạp '+f.name+'…');
@@ -789,6 +810,6 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
    await out.finalize();let blob=new Blob([out.target.buffer],{type:mime});save(blob,`preview-3d-${w}x${h}.${ext}`);say(`Đã xuất video 3D ${w}×${h} (${(blob.size/1e6).toFixed(1)} MB)`)}
   catch(e){say('Lỗi xuất video 3D: '+e.message);console.error(e)}
   finally{exporting3d=false;recording=false;recordSize=null;resize();$('record').textContent='● Ghi video';draw()}}
- window.addEventListener('click',e=>{if(!on||!e.target.closest?.('#record'))return;e.stopPropagation();e.preventDefault();export3D()},true);
- Object.assign(window.ams,{previs:{get on(){return on},toggle:()=>btn.click(),env:v=>{envSel.value=v;envSel.onchange()},ready:()=>init(),pickAt:(x,y)=>{let s=pick3D({clientX:x,clientY:y});return s&&s.label}}});
+ window.addEventListener('click',e=>{if(!e.target.closest?.('#record'))return;e.stopPropagation();e.preventDefault();export3D()},true);
+ Object.assign(window.ams,{previs:{get on(){return on},debug:{gizmo,jointPos3D,camera,canvas},env:v=>{envSel.value=v;envSel.onchange()},ready:()=>init(),pickAt:(x,y)=>{let s=pick3D({clientX:x,clientY:y});return s&&s.label}}});
 }
