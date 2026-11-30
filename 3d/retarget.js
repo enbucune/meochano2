@@ -36,8 +36,11 @@ const ortho = (v, axis) => v.clone().addScaledVector(axis, -v.dot(axis) / axis.l
 /**
  * Chuẩn bị một nhân vật Mixamo để nhận chuyển động ams.
  * @param {THREE.Object3D} model  scene của glb/fbx (chưa scale, chưa xoay)
+ * @param {object} opts  amsRig: mảng RIG của core.js ams ([tên, cha, offset]);
+ *   matchProportions (mặc định true): dời từng khớp Mixamo về đúng vị trí khớp ams ở tư thế nghỉ,
+ *   để đầu, vai, khuỷu, cổ tay, háng, gối, cổ chân trùng khớp ams (lưới sẽ co giãn theo).
  */
-export function createRig(model) {
+export function createRig(model, opts = {}) {
   const wrap = new THREE.Group();
   wrap.add(model);
   const bones = {};
@@ -158,13 +161,46 @@ export function createRig(model) {
   wrap.scale.setScalar(scale);
   wrap.updateMatrixWorld(true);
 
+  // ---- Khớp tỉ lệ ams: đặt mỗi khớp Mixamo đúng vị trí khớp ams ở tư thế nghỉ ----
+  let matched = false;
+  if (opts.amsRig && opts.matchProportions !== false) {
+    const P = {};
+    for (const [n, par, off] of opts.amsRig) P[n] = par ? P[par].clone().add(va(off)) : va(off);
+    // Đặt một xương tới vị trí thế giới mong muốn (giữ nguyên hướng).
+    const place = (bone, pos) => { if (!bone) return; bone.parent.updateWorldMatrix(true, false); bone.position.copy(bone.parent.worldToLocal(pos.clone())); bone.updateMatrixWorld(true); };
+    const at = k => B(k) && worldP(B(k));
+    // 1) Hông: giữ khoảng cách tự nhiên của Mixamo từ khớp háng lên xương Hips (tránh bóp méo xương chậu).
+    const nat = {}; for (const k of ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'LeftUpLeg', 'RightUpLeg']) if (B(k)) nat[k] = worldP(B(k));
+    const natMid = nat.LeftUpLeg.clone().add(nat.RightUpLeg).multiplyScalar(.5);
+    const amsMid = P.L_hip.clone().add(P.R_hip).multiplyScalar(.5);
+    place(B('Hips'), amsMid.clone().add(nat.Hips.clone().sub(natMid)));
+    // 2) Háng, gối, cổ chân đúng ams (cổ chân cao thêm `lift` để đế giày chạm sàn).
+    for (const [s, S] of sides) { place(B(S + 'UpLeg'), P[s + '_hip']); place(B(S + 'Leg'), P[s + '_knee']); place(B(S + 'Foot'), P[s + '_ankle'].clone().add(new V3(0, lift, 0))); }
+    // 3) Cột sống: cổ về đúng ams, các đốt giữa giãn đều theo tỉ lệ tự nhiên (không dồn một chỗ).
+    place(B('Spine'), P.spine);
+    // Spine1 trùng khớp ngực ams (điểm xoay phải trùng thì đầu/vai mới bám đúng khi gập người);
+    // Spine2 nằm giữa ngực và cổ theo tỉ lệ tự nhiên của model.
+    if (chest !== 'Spine') place(B(chest), P.chest);
+    if (B('Spine2') && chest === 'Spine1') {
+      const f = nat.Spine2.clone().sub(nat.Spine1).length() / Math.max(1e-6, nat.Neck.clone().sub(nat.Spine1).length());
+      place(B('Spine2'), P.chest.clone().lerp(P.neck, f));
+    }
+    place(B('Neck'), P.neck);
+    place(B('Head'), P.head);
+    // 4) Tay: vai, khuỷu, cổ tay đúng ams (xương đòn giữ chỗ tự nhiên trên ngực).
+    for (const [s, S] of sides) { place(B(S + 'Arm'), P[s + '_shoulder']); place(B(S + 'ForeArm'), P[s + '_elbow']); place(B(S + 'Hand'), P[s + '_wrist']); }
+    for (const b of allBones) rest.get(b).p.copy(b.position);
+    hipsOffset.copy(worldP(B('Hips')).sub(P.hips));   // Hips so với khớp hông ams, theo khung nghỉ
+    matched = true;
+  }
+
   const limbs = sides.flatMap(([s, S]) => [
     { kind: 'leg', a: B(S + 'UpLeg'), b: B(S + 'Leg'), c: B(S + 'Foot'), end: s + '_ankle' },
     { kind: 'arm', a: B(S + 'Arm'), b: B(S + 'ForeArm'), c: B(S + 'Hand'), end: s + '_wrist' },
   ]);
   const endMap = new Map(mapped.map(m => [m.bone, m]));
 
-  return { wrap, model, bones, skinned, mapped, fingers, rest, scale, lift, hipsOffset, height, limbs, endMap };
+  return { wrap, model, bones, skinned, mapped, fingers, rest, scale, lift, hipsOffset, height, limbs, endMap, matched };
 }
 
 const _q = new QT(), _q2 = new QT(), _v = new V3();
@@ -202,7 +238,8 @@ export function applyPose(rig, w, fingerCurl, opts = {}) {
   const lift = new V3(0, rig.lift, 0);
   // Hông: đặt sao cho khớp háng Mixamo trùng khớp háng ams.
   const hips = rig.bones.Hips;
-  const target = va(w.pos.hips).add(lift).add(rig.hipsOffset.clone().applyQuaternion(qa(w.q.hips)));
+  const target = va(w.pos.hips).add(rig.hipsOffset.clone().applyQuaternion(qa(w.q.hips)));
+  if (!rig.matched) target.add(lift);
   hips.parent.updateWorldMatrix(true, false);
   hips.position.copy(hips.parent.worldToLocal(target));
 
@@ -220,8 +257,10 @@ export function applyPose(rig, w, fingerCurl, opts = {}) {
 
   for (const L of rig.limbs) {
     if (L.kind === 'leg' ? opts.ikLegs === false : opts.ikArms === false) continue;
+    if (rig.matched && L.kind === 'leg') continue;   // đã khớp tỉ lệ: FK chân đã đúng, IK chỉ làm lệch gối
     const endM = rig.endMap.get(L.c);
-    twoBone(L.a, L.b, L.c, va(w.pos[L.end]).add(lift));
+    const t = va(w.pos[L.end]); if (L.kind === 'leg' || !rig.matched) t.add(lift);
+    twoBone(L.a, L.b, L.c, t);
     if (endM) setWorldQ(L.c, qa(w.q[endM.ams]).multiply(endM.M));   // giữ hướng bàn chân/bàn tay
   }
 }
