@@ -90,7 +90,7 @@ function evaluate(t=time){pose(t);props.forEach((o,i)=>{let spec=project.objects
 // v0.13 foot lock: planted feet stay fixed; FK values are kept so K never bakes the IK result.
 const fkRot=new Map();
 function pose(t=time){poseTracks(t);fkRot.clear();for(let a of actors){let e=actorTracks(project,a.spec.id);if(!e.contacts.L&&!e.contacts.R)continue;let local={pos:a.root.position.toArray(),yaw:a.root.rotation.y/rad,rot:{}};for(let [n,g] of Object.entries(a.joints))local.rot[n]=[g.rotation.x/rad,g.rotation.y/rad,g.rotation.z/rad];let ch=footLock(project,a.spec.id,t,local);for(let j in ch){let g=a.joints[j];fkRot.set(g,g.rotation.clone());g.rotation.set(ch[j][0]*rad,ch[j][1]*rad,ch[j][2]*rad)}}}
-function draw(){evaluate();applyDraft();let state=camDraft||cameraState();camera.position.fromArray(cameraPosition(state));camera.lookAt(...state.slice(3));camera.updateMatrixWorld(true);renderOutlined();renderGuides();renderGizmo();$('time').value=time;$('clock').textContent=`${time.toFixed(2)}s / ${project.duration}s`;$('play').textContent=playing?'❚❚ Dừng':'▶ Phát'; $('cursor').style.left=(time/project.duration*100)+'%';updateActiveMarker();}
+function draw(){evaluate();applyDraft();let state=camDraft||cameraState();camera.position.fromArray(cameraPosition(state));camera.lookAt(...state.slice(3));camera.updateMatrixWorld(true);(globalThis.__amsP3D?.on?globalThis.__amsP3D.render():renderOutlined());renderGuides();renderGizmo();$('time').value=time;$('clock').textContent=`${time.toFixed(2)}s / ${project.duration}s`;$('play').textContent=playing?'❚❚ Dừng':'▶ Phát'; $('cursor').style.left=(time/project.duration*100)+'%';updateActiveMarker();}
 function resize(){let w=$('view').clientWidth,h=$('view').clientHeight;if(w<1||h<1)return;if(recordSize){renderer.setPixelRatio(1);renderer.setSize(recordSize[0],recordSize[1],false);w=recordSize[0];h=recordSize[1]}else{let ratio=$('detailResolution').checked?Math.max(1,Math.min(1.5,1920/w,1080/h)):1;renderer.setPixelRatio(ratio);renderer.setSize(w,h)}let size=renderer.getDrawingBufferSize(new T.Vector2());colorRT.setSize(size.x,size.y);maskRT.setSize(size.x,size.y);outlineFX.uniforms.pixel.value.set(1/size.x,1/size.y);camera.aspect=w/h;camera.updateProjectionMatrix();invalidate()}$('detailResolution').onchange=resize;new ResizeObserver(resize).observe($('view'));let last=0;function tick(now){requestAnimationFrame(tick);if(!project)return;let dt=Math.min(.1,(now-(last||now))/1000);last=now;if(!(playing||recording||held.size||dirty))return;dirty=false;navigateKeyboard(dt);if(playing){time+=dt*(recording?1:Number($('speed').value));if(!recording&&$('loopSel').checked){let ts=selTimes();if(ts.length>1&&time>=ts.at(-1))time=ts[0]}if(time>=project.duration){time=recording?project.duration:0;if(recording){playing=false;rec.stop()}}}draw()}requestAnimationFrame(tick);function save(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}$('download').onclick=()=>{let {project:out,report}=optimize(project);save(new Blob([stringifyProject(out)],{type:'application/json'}),'project.json');$('status').textContent=`Đã xuất JSON tối ưu: ${report.keysBefore} → ${report.keysAfter} key, ${report.tracksBefore} → ${report.tracksAfter} track (chuyển động giữ nguyên)`};$('upload').onchange=async e=>{try{load(JSON.parse(await e.target.files[0].text()));history=[];future=[];autoSave()}catch(err){$('status').textContent=err.message}};let rec;$('record').onclick=()=>{if(recording)return;try{let mime=['video/webm;codecs=vp9','video/webm','video/mp4'].find(x=>MediaRecorder.isTypeSupported(x));if(!mime)throw Error('Trình duyệt không hỗ trợ ghi video');recordSize=VIDEO_SIZES[$('videoSize').value]||null;resize();rec=new MediaRecorder(renderer.domElement.captureStream(project.fps),{mimeType:mime});let chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};rec.onstop=()=>{recording=false;$('detailResolution').disabled=false;recordSize=null;resize();if($('withPrompt').checked)save(new Blob([makePrompt(project,{aspect:aspectLabel()})],{type:'text/plain'}),'prompt.txt');save(new Blob(chunks,{type:mime}),mime.includes('mp4')?'preview.mp4':'preview.webm');$('status').textContent='Đã xuất video'};held.clear();draft.clear();camDraft=null;time=0;recording=true;$('detailResolution').disabled=true;playing=true;rec.start();$('status').textContent='Đang ghi video theo thời gian thực'}catch(e){recording=false;recordSize=null;resize();$('detailResolution').disabled=false;$('status').textContent=e.message}}; 
 function seek(t){if(!project||!Number.isFinite(t))return;time=Math.max(0,Math.min(project.duration,t));playing=false;draft.clear();camDraft=null;draw();refreshMarkers()}
 function snapshot(){revision++;history.push(JSON.stringify(project));if(history.length>30)history.shift();future=[]}
@@ -646,42 +646,104 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
    const mv=ev=>{let dx=ev.clientX-x0;if(!moved&&Math.abs(dx)<2)return;moved=true;let k=ev.shiftKey?10:ev.altKey?.1:1,v=+(v0+dx*f.step*.5*k).toFixed(4);f.set(v);rememberNode(selected.g);i.value=+v.toFixed(f.unit==='°'?1:3);invalidate()};
    const up=()=>{w.removeEventListener('pointermove',mv);w.classList.remove('scrub');if(moved)autoCommit()};w.addEventListener('pointermove',mv);w.addEventListener('pointerup',up,{once:true});w.addEventListener('pointercancel',up,{once:true})})}return r}}
 
-// ======================= 3D thật (Previs): nhân vật có skin + bối cảnh + bóng đổ, cùng cảnh/thời gian/camera =======================
+// ======================= 3D thật: nhân vật có skin + bối cảnh + bóng đổ, render ngay trong cảnh này =======================
+// Mọi công cụ (chọn khớp, vòng xoay XYZ, IK, kéo keyframe, ghost/trail) vẫn chạy trên khung ams vô hình;
+// nhân vật 3D bám theo khung đó từng frame. Khung ams của nhân vật đang chọn hiện mờ để thấy khớp.
 {
- const PREVIS_URL='./previs/index.html?embed=1';
  const ENVS=[['studio','Studio'],['dojo','Võ đường'],['day','Ban ngày'],['dusk','Hoàng hôn'],['night','Đêm trăng']];
- let frame=null,ready=false,on=false,sentProject=null,sentRev=-1,lastKey='',exportingPrevis=false,chars=[],models=['Xbot'];
- const css=document.createElement('style');css.textContent=`#previsFrame{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;background:#000;z-index:2}
-#previsBar{display:none;gap:6px;align-items:center}#previsBar.on{display:flex}#previsBtn.on{background:#1f5f99;border-color:var(--accent)}
-#previsBar select{max-width:120px}#previsChars{display:flex;gap:4px}`;document.head.append(css);
- const btn=document.createElement('button');btn.id='previsBtn';btn.textContent='🎬 3D thật';btn.title='Xem cảnh bằng nhân vật 3D có ánh sáng, bóng đổ. Vẫn chỉnh bằng chuột như thường; Ghi video sẽ xuất bản 3D.';
- const bar=document.createElement('div');bar.id='previsBar';
- const env=document.createElement('select');env.title='Bối cảnh 3D';for(let [v,l] of ENVS)env.append(new Option(l,v));
- const charsBox=document.createElement('span');charsBox.id='previsChars';
+ let on=false,lib=null,loading=null,stage=null,group3d=null,propKey='',exporting3d=false;
+ const rigs=new Map(),templates=new Map(),assign=new Map();
+ const xray=new T.MeshBasicMaterial({color:0x8fd8ff,transparent:true,opacity:.3,depthTest:false,depthWrite:false,toneMapped:false});
+ const xrayJoint=new T.MeshBasicMaterial({color:0xffd84a,transparent:true,opacity:.95,depthTest:false,depthWrite:false,toneMapped:false});
+ const _p=new T.Vector3(),_q=new T.Quaternion(),_s=new T.Vector3();
+ // ---- thanh công cụ ----
+ const css=document.createElement('style');css.textContent='#p3dBar{display:none;gap:6px;align-items:center}#p3dBar.on{display:flex}#p3dBtn.on{background:#1f5f99;border-color:var(--accent)}#p3dBar select{max-width:130px}';document.head.append(css);
+ const btn=document.createElement('button');btn.id='p3dBtn';btn.textContent='🎬 3D thật';btn.title='Xem và chỉnh cảnh bằng nhân vật 3D có ánh sáng, bóng đổ. Mọi công cụ chỉnh vẫn dùng được; Ghi video sẽ xuất bản 3D theo từng frame.';
+ const bar=document.createElement('div');bar.id='p3dBar';
+ const envSel=document.createElement('select');envSel.title='Bối cảnh 3D';for(let [v,l] of ENVS)envSel.append(new Option(l,v));
+ const charBox=document.createElement('span');charBox.style.cssText='display:flex;gap:4px';
  const file=document.createElement('input');file.type='file';file.accept='.glb,.fbx';file.hidden=true;
- const load=document.createElement('button');load.textContent='+ Nhân vật';load.title='Nạp nhân vật Mixamo (.fbx/.glb) cho nhân vật đang chọn (mặc định nhân vật đầu tiên)';
- bar.append(env,charsBox,load,file);
- $('record').parentElement.before(bar);$('record').before(btn);
- const send=m=>frame?.contentWindow?.postMessage(m,location.origin);
- function renderChars(){charsBox.replaceChildren();for(let c of chars){let s=document.createElement('select');s.title='Model cho nhân vật '+c.id;for(let m of models)s.append(new Option(c.id+': '+m,m));s.value=c.model;s.onchange=()=>{send({type:'assign',id:c.id,model:s.value});s.blur()};charsBox.append(s)}}
- function open(){if(frame)return;frame=document.createElement('iframe');frame.id='previsFrame';frame.src=PREVIS_URL;frame.title='3D thật';$('view').parentElement.append(frame);sentProject=null;ready=false}
- function sync(){if(!on||!ready||!project||exportingPrevis)return;if(sentProject!==project||sentRev!==revision){sentProject=project;sentRev=revision;send({type:'project',project:JSON.parse(JSON.stringify(project))});lastKey=''}
-  let cam=(camDraft||cameraState()).slice(),key=time.toFixed(4)+'|'+cam.map(v=>(+v).toFixed(4)).join(',');if(key!==lastKey){lastKey=key;send({type:'frame',t:time,cam})}}
- (function loop(){requestAnimationFrame(loop);sync()})();
- window.addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==frame?.contentWindow||e.data?.source!=='previs')return;let m=e.data;
-  if(m.type==='ready'){ready=true;send({type:'env',value:env.value});sentProject=null;sync()}
-  else if(m.type==='status'){if(on)$('status').textContent='3D · '+m.text}
-  else if(m.type==='chars'){chars=m.chars;models=m.models;renderChars()}
-  else if(m.type==='exportDone'){exportingPrevis=false;$('record').textContent='● Ghi video';lastKey=''}});
- btn.onclick=()=>{on=!on;btn.classList.toggle('on',on);bar.classList.toggle('on',on);if(on){open();frame.style.display='';lastKey='';sentProject=null}else if(frame)frame.style.display='none';btn.blur()};
- env.onchange=()=>{send({type:'env',value:env.value});env.blur()};
- load.onclick=()=>file.click();
- file.onchange=()=>{let f=file.files[0];file.value='';if(!f)return;let id=selected?.actor||chars[0]?.id;send({type:'modelFile',file:f,id})};
- // Khi bật 3D, nút Ghi video xuất bản 3D theo từng frame (không ghi màn hình).
- window.addEventListener('click',e=>{if(!on||!e.target.closest?.('#record'))return;e.stopPropagation();e.preventDefault();
-  if(exportingPrevis){send({type:'cancelExport'});return}
-  if(!ready){$('status').textContent='3D đang nạp, thử lại sau giây lát';return}
-  let size=VIDEO_SIZES[$('videoSize').value]||[1920,1080];exportingPrevis=true;$('record').textContent='■ Huỷ xuất 3D';
-  send({type:'export',width:size[0],height:size[1],name:'ams'})},true);
- Object.assign(window.ams,{previs:{get on(){return on},toggle:()=>btn.click(),env:v=>{env.value=v;env.onchange()}}});
+ const addBtn=document.createElement('button');addBtn.textContent='+ Nhân vật';addBtn.title='Nạp nhân vật Mixamo (.fbx "With Skin" hoặc .glb) cho nhân vật đang chọn';
+ bar.append(envSel,charBox,addBtn,file);$('record').parentElement.before(bar);$('record').before(btn);
+ const say=m=>{$('status').textContent=m};
+ function renderChars(){charBox.replaceChildren();for(let a of actors){let s=document.createElement('select');s.title='Model của nhân vật '+a.spec.id;for(let m of templates.keys())s.append(new Option(a.spec.id+': '+m,m));s.value=assign.get(a.spec.id)||'Xbot';s.onchange=()=>{assign.set(a.spec.id,s.value);s.blur();invalidate()};charBox.append(s)}}
+ // ---- nạp thư viện 3D (chỉ khi bật lần đầu) ----
+ function prep(obj){obj.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false}});return obj}
+ function init(){return loading||(loading=(async()=>{say('Đang nạp 3D…');
+  const [R,S,G,F,SU]=await Promise.all([import('./3d/retarget.js?v=1'),import('./3d/stage.js?v=1'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/FBXLoader.js'),import('three/addons/utils/SkeletonUtils.js')]);
+  lib={R,S,gltf:new G.GLTFLoader(),fbx:new F.FBXLoader(),SU};
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+  stage=new S.Stage(renderer);group3d=new T.Group();group3d.visible=false;scene.add(group3d);group3d.add(stage.envGroup,stage.propGroup);
+  setEnv(envSel.value);
+  templates.set('Xbot',{object:prep((await lib.gltf.loadAsync('./3d/Xbot.glb')).scene),kind:'xbot'});
+  renderChars();say('3D sẵn sàng · chỉnh như bình thường, Ghi video sẽ xuất bản 3D');invalidate()})().catch(e=>{loading=null;say('Không nạp được 3D: '+e.message);throw e}))}
+ function envIntensity(root){let k=stage?.envIntensity??1;root.traverse(o=>{if(!o.isMesh)return;for(let m of [].concat(o.material))if(m&&'envMapIntensity' in m)m.envMapIntensity=k})}
+ function setEnv(v){stage.setEnvironment(v);envIntensity(group3d);invalidate()}
+ function tint(rig,spec,kind){rig.model.traverse(o=>{if(!o.isMesh)return;o.material=[].concat(o.material).map(m=>m.clone());if(o.material.length===1)o.material=o.material[0];if(kind!=='xbot')return;for(let m of [].concat(o.material)){let joint=/joint/i.test(m.name);m.color.set(joint?'#2a2e35':spec.color||'#cccccc');if(!joint)m.color.lerp(new T.Color('#ffffff'),.25);m.roughness=joint?.35:.5;m.metalness=joint?.7:.05}})}
+ function rigFor(a){let name=templates.has(assign.get(a.spec.id))?assign.get(a.spec.id):'Xbot',key=name+'|'+a.spec.color,r=rigs.get(a.spec.id);if(r&&r.key===key)return r.rig;if(r){group3d.remove(r.rig.wrap)}
+  let t=templates.get(name),rig;try{rig=lib.R.createRig(lib.SU.clone(t.object))}catch(e){say(a.spec.id+': '+e.message);assign.delete(a.spec.id);t=templates.get('Xbot');rig=lib.R.createRig(lib.SU.clone(t.object))}
+  tint(rig,a.spec,t.kind);envIntensity(rig.wrap);group3d.add(rig.wrap);rigs.set(a.spec.id,{rig,key});return rig}
+ function worldOf(a){let pos={},q={};for(let [n,g] of Object.entries(a.joints)){g.matrixWorld.decompose(_p,_q,_s);pos[n]=_p.toArray();q[n]=_q.toArray()}return {pos,q}}
+ // ---- render ----
+ function render3D(){if(!lib||!templates.has('Xbot')){renderOutlined();return}
+  scene.updateMatrixWorld(true);
+  let alive=new Set(),center=new T.Vector3(),n=0,hipsPts=[];
+  for(let a of actors){let rig=rigFor(a),w=worldOf(a);alive.add(a.spec.id);lib.R.applyPose(rig,w,nm=>{let g=a.joints[nm];return g?g.rotation.x/rad:0});center.add(_p.fromArray(w.pos.hips));hipsPts.push(w.pos.hips);n++}
+  for(let [id,r] of rigs)if(!alive.has(id)){group3d.remove(r.rig.wrap);rigs.delete(id)}
+  let pk=JSON.stringify((project.objects||[]).map(o=>[o.name,o.desc,o.color]));if(pk!==propKey){propKey=pk;stage.buildProps(project.objects);envIntensity(stage.propGroup)}
+  stage.updateProps(props.map(o=>({pos:o.position.toArray(),q:o.quaternion.toArray(),size:o.scale.toArray()})));
+  if(n){center.divideScalar(n);center.y=0;let r=1;for(let h of hipsPts)r=Math.max(r,Math.hypot(h[0]-center.x,h[2]-center.z)+1.2);stage.fitShadow(center,r)}
+  const hidden=[];for(let a of actors)a.root.traverse(o=>{if(o.isMesh&&o.visible){o.visible=false;hidden.push(o)}});for(let o of props)if(o.visible){o.visible=false;hidden.push(o)}
+  const bg=scene.background,fog=scene.fog,env=scene.environment,tm=renderer.toneMapping,gv=grid.visible,ac=renderer.autoClear;
+  try{scene.background=stage.scene.background;scene.fog=stage.scene.fog;scene.environment=stage.scene.environment;grid.visible=false;group3d.visible=true;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.setRenderTarget(null);renderer.render(scene,camera);
+   // khung ams mờ của nhân vật đang chọn / đang trỏ chuột
+   let ids=new Set(recording?[]:[selected?.actor,hover?.actor].filter(Boolean));
+   if(ids.size){group3d.visible=false;scene.background=null;scene.fog=null;renderer.autoClear=false;let shown=[];
+    for(let a of actors)if(ids.has(a.spec.id))a.root.traverse(o=>{if(o.isMesh){o.visible=true;shown.push(o)}});
+    scene.overrideMaterial=xray;renderer.render(scene,camera);
+    let jn=selected?.kind==='joint'?selected.name:hover?.kind==='joint'?hover.name:null;
+    if(jn){for(let o of shown)o.visible=o.userData.joint===jn;scene.overrideMaterial=xrayJoint;renderer.render(scene,camera)}
+    for(let o of shown)o.visible=false}
+  }finally{scene.overrideMaterial=null;scene.background=bg;scene.fog=fog;scene.environment=env;renderer.toneMapping=tm;grid.visible=gv;group3d.visible=false;renderer.autoClear=ac;for(let o of hidden)o.visible=true}}
+ globalThis.__amsP3D={get on(){return on},render:render3D};
+ // Bấm trúng thân nhân vật 3D → chọn khớp ams gần điểm bấm nhất (đoạn xương khớp đó điều khiển).
+ const ray3=new T.Raycaster(),ptr3=new T.Vector2(),segA=new T.Vector3(),segB=new T.Vector3(),cp=new T.Vector3(),seg=new T.Line3();
+ const THICK=[[/^(hips|spine|chest)$/,.16],[/^head$|^neck$/,.11],[/shoulder$|clavicle$/,.065],[/elbow$|forearm$/,.055],[/wrist$/,.05],[/_hip$/,.09],[/knee$/,.07],[/ankle$/,.06]];
+ const thick=n=>{for(let [re,v] of THICK)if(re.test(n))return v;return .03};
+ const sa=new T.Vector3(),sb=new T.Vector3();
+ function pick3D(e){let r=canvas.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,best=null;
+  const toScreen=v=>{let p=v.clone().project(camera);return {x:(p.x+1)/2*r.width,y:(1-p.y)/2*r.height,z:p.z}};
+  for(let a of actors)for(let [n,par] of RIG){if(!par||/finger|toe/.test(n)||!a.joints[n]||!a.joints[par])continue;
+   a.joints[par].getWorldPosition(sa);a.joints[n].getWorldPosition(sb);let A=toScreen(sa),B=toScreen(sb);if(A.z>1||B.z>1)continue;
+   let dx=B.x-A.x,dy=B.y-A.y,L=dx*dx+dy*dy,u=L?Math.max(0,Math.min(1,((mx-A.x)*dx+(my-A.y)*dy)/L)):0,px=A.x+u*dx,py=A.y+u*dy,d=Math.hypot(mx-px,my-py);
+   let mid=sa.clone().lerp(sb,u),dist=camera.position.distanceTo(mid),rad3=thick(par)*r.height/(2*dist*Math.tan(camera.fov*Math.PI/360));
+   if(d>rad3+3)continue;let score=dist+d/Math.max(1,rad3)*.05;if(!best||score<best.score)best={score,dist,a,name:par}}
+  if(!best)return null;ray3.setFromCamera(ptr3.set(mx/r.width*2-1,-my/r.height*2+1),camera);let propHit=ray3.intersectObjects(props,false)[0];if(propHit&&propHit.distance<best.dist-.25)return null;
+  return {kind:'joint',actor:best.a.spec.id,name:best.name,g:best.a.joints[best.name],label:best.a.spec.id+' / '+best.name}}
+ {const basePick=pick;pick=function(e){if(on&&lib){let s=pick3D(e);if(s)return s}return basePick(e)}}
+ // ---- bật / tắt ----
+ btn.onclick=async()=>{on=!on;btn.classList.toggle('on',on);bar.classList.toggle('on',on);btn.blur();invalidate();if(on){try{await init();renderChars()}catch(e){on=false;btn.classList.remove('on');bar.classList.remove('on')}}else say('Đã tắt 3D')};
+ envSel.onchange=()=>{envSel.blur();if(stage)setEnv(envSel.value)};
+ addBtn.onclick=()=>file.click();
+ file.onchange=async()=>{let f=file.files[0];file.value='';if(!f||!lib)return;let name=f.name.replace(/\.(glb|fbx)$/i,''),url=URL.createObjectURL(f);say('Đang nạp '+f.name+'…');
+  try{let obj=/\.fbx$/i.test(f.name)?await lib.fbx.loadAsync(url):(await lib.gltf.loadAsync(url)).scene;lib.R.createRig(lib.SU.clone(obj));templates.set(name,{object:prep(obj),kind:'custom'});
+   let id=selected?.actor||actors[0]?.spec.id;if(id)assign.set(id,name);renderChars();invalidate();say(`Đã nạp "${name}" cho ${id}. Đổi ở ô chọn bên cạnh.`)}
+  catch(e){say(f.name+': '+e.message)}finally{URL.revokeObjectURL(url)}};
+ // ---- xuất video 3D theo từng frame (thay cho ghi màn hình khi đang bật 3D) ----
+ let cancel=false;
+ async function export3D(){if(exporting3d){cancel=true;return}if(!lib){say('3D đang nạp, thử lại sau giây lát');return}
+  let [w,h]=VIDEO_SIZES[$('videoSize').value]||[1920,1080];w-=w%2;h-=h%2;exporting3d=true;cancel=false;$('record').textContent='■ Huỷ xuất 3D';
+  let mb,out,src;
+  try{mb=await import('https://cdn.jsdelivr.net/npm/mediabunny@1.66.5/+esm');
+   let codec='avc',format=new mb.Mp4OutputFormat({fastStart:'in-memory'}),ext='mp4',mime='video/mp4';
+   if(!(await mb.canEncodeVideo('avc',{width:w,height:h}))){codec='vp9';format=new mb.WebMOutputFormat();ext='webm';mime='video/webm'}
+   playing=false;held.clear();draft.clear();camDraft=null;recording=true;recordSize=[w,h];resize();
+   out=new mb.Output({format,target:new mb.BufferTarget()});src=new mb.CanvasSource(renderer.domElement,{codec,bitrate:mb.QUALITY_VERY_HIGH});out.addVideoTrack(src,{frameRate:project.fps});await out.start();
+   let frames=Math.max(1,Math.round(project.duration*project.fps));
+   for(let i=0;i<frames;i++){if(cancel){await out.cancel();say('Đã huỷ xuất video 3D');return}time=i/project.fps;draw();await src.add(i/project.fps,1/project.fps);if(i%5===0)say(`Đang xuất 3D ${w}×${h}: ${Math.round((i+1)/frames*100)}%`)}
+   await out.finalize();let blob=new Blob([out.target.buffer],{type:mime});save(blob,`preview-3d-${w}x${h}.${ext}`);say(`Đã xuất video 3D ${w}×${h} (${(blob.size/1e6).toFixed(1)} MB)`)}
+  catch(e){say('Lỗi xuất video 3D: '+e.message);console.error(e)}
+  finally{exporting3d=false;recording=false;recordSize=null;resize();$('record').textContent='● Ghi video';draw()}}
+ window.addEventListener('click',e=>{if(!on||!e.target.closest?.('#record'))return;e.stopPropagation();e.preventDefault();export3D()},true);
+ Object.assign(window.ams,{previs:{get on(){return on},toggle:()=>btn.click(),env:v=>{envSel.value=v;envSel.onchange()},ready:()=>init(),pickAt:(x,y)=>{let s=pick3D({clientX:x,clientY:y});return s&&s.label}}});
 }
