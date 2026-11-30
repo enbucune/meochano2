@@ -670,15 +670,15 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
  // ---- nạp thư viện 3D (chỉ khi bật lần đầu) ----
  function prep(obj){obj.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false}});return obj}
  function init(){return loading||(loading=(async()=>{say('Đang nạp 3D…');
-  const [R,S,G,F,SU]=await Promise.all([import('./3d/retarget.js?v=1'),import('./3d/stage.js?v=1'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/FBXLoader.js'),import('three/addons/utils/SkeletonUtils.js')]);
+  const [R,S,G,F,SU]=await Promise.all([import('./3d/retarget.js?v=2'),import('./3d/stage.js?v=2'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/FBXLoader.js'),import('three/addons/utils/SkeletonUtils.js')]);
   lib={R,S,gltf:new G.GLTFLoader(),fbx:new F.FBXLoader(),SU};
-  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
   stage=new S.Stage(renderer);group3d=new T.Group();group3d.visible=false;scene.add(group3d);group3d.add(stage.envGroup,stage.propGroup);
-  setEnv(envSel.value);
+  setEnv(envSel.value,false);
   templates.set('Xbot',{object:prep((await lib.gltf.loadAsync('./3d/Xbot.glb')).scene),kind:'xbot'});
-  renderChars();say('3D sẵn sàng · chỉnh như bình thường, Ghi video sẽ xuất bản 3D');invalidate()})().catch(e=>{loading=null;say('Không nạp được 3D: '+e.message);throw e}))}
- function envIntensity(root){let k=stage?.envIntensity??1;root.traverse(o=>{if(!o.isMesh)return;for(let m of [].concat(o.material))if(m&&'envMapIntensity' in m)m.envMapIntensity=k})}
- function setEnv(v){stage.setEnvironment(v);envIntensity(group3d);invalidate()}
+  renderChars();say('3D sẵn sàng · Trackpad: 2 ngón xoay, Shift+2 ngón dịch, chụm để zoom · nhấp đúp để đặt tâm xoay');invalidate()})().catch(e=>{loading=null;say('Không nạp được 3D: '+e.message);throw e}))}
+ function envIntensity(root){let k=(stage?.envIntensity??1)*LS.amb;root.traverse(o=>{if(!o.isMesh)return;for(let m of [].concat(o.material))if(m&&'envMapIntensity' in m)m.envMapIntensity=k})}
+ function setEnv(v,force=true){stage.setEnvironment(v);envDefaults(force);envIntensity(group3d);invalidate()}
  function tint(rig,spec,kind){rig.model.traverse(o=>{if(!o.isMesh)return;o.material=[].concat(o.material).map(m=>m.clone());if(o.material.length===1)o.material=o.material[0];if(kind!=='xbot')return;for(let m of [].concat(o.material)){let joint=/joint/i.test(m.name);m.color.set(joint?'#2a2e35':spec.color||'#cccccc');if(!joint)m.color.lerp(new T.Color('#ffffff'),.25);m.roughness=joint?.35:.5;m.metalness=joint?.7:.05}})}
  function rigFor(a){let name=templates.has(assign.get(a.spec.id))?assign.get(a.spec.id):'Xbot',key=name+'|'+a.spec.color,r=rigs.get(a.spec.id);if(r&&r.key===key)return r.rig;if(r){group3d.remove(r.rig.wrap)}
   let t=templates.get(name),rig;try{rig=lib.R.createRig(lib.SU.clone(t.object))}catch(e){say(a.spec.id+': '+e.message);assign.delete(a.spec.id);t=templates.get('Xbot');rig=lib.R.createRig(lib.SU.clone(t.object))}
@@ -688,14 +688,14 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
  function render3D(){if(!lib||!templates.has('Xbot')){renderOutlined();return}
   scene.updateMatrixWorld(true);
   let alive=new Set(),center=new T.Vector3(),n=0,hipsPts=[];
-  for(let a of actors){let rig=rigFor(a),w=worldOf(a);alive.add(a.spec.id);lib.R.applyPose(rig,w,nm=>{let g=a.joints[nm];return g?g.rotation.x/rad:0});center.add(_p.fromArray(w.pos.hips));hipsPts.push(w.pos.hips);n++}
+  for(let a of actors){let rig=rigFor(a),w=worldOf(a);alive.add(a.spec.id);lib.R.applyPose(rig,w,nm=>{let g=a.joints[nm];return g?[g.rotation.x/rad,g.rotation.y/rad,g.rotation.z/rad]:null});center.add(_p.fromArray(w.pos.hips));hipsPts.push(w.pos.hips);n++}
   for(let [id,r] of rigs)if(!alive.has(id)){group3d.remove(r.rig.wrap);rigs.delete(id)}
   let pk=JSON.stringify((project.objects||[]).map(o=>[o.name,o.desc,o.color]));if(pk!==propKey){propKey=pk;stage.buildProps(project.objects);envIntensity(stage.propGroup)}
   stage.updateProps(props.map(o=>({pos:o.position.toArray(),q:o.quaternion.toArray(),size:o.scale.toArray()})));
   if(n){center.divideScalar(n);center.y=0;let r=1;for(let h of hipsPts)r=Math.max(r,Math.hypot(h[0]-center.x,h[2]-center.z)+1.2);stage.fitShadow(center,r)}
   const hidden=[];for(let a of actors)a.root.traverse(o=>{if(o.isMesh&&o.visible){o.visible=false;hidden.push(o)}});for(let o of props)if(o.visible){o.visible=false;hidden.push(o)}
-  const bg=scene.background,fog=scene.fog,env=scene.environment,tm=renderer.toneMapping,gv=grid.visible,ac=renderer.autoClear;
-  try{scene.background=stage.scene.background;scene.fog=stage.scene.fog;scene.environment=stage.scene.environment;grid.visible=false;group3d.visible=true;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.setRenderTarget(null);renderer.render(scene,camera);
+  const bg=scene.background,fog=scene.fog,env=scene.environment,tm=renderer.toneMapping,te=renderer.toneMappingExposure,gv=grid.visible,ac=renderer.autoClear;
+  try{scene.background=stage.scene.background;scene.fog=stage.scene.fog;scene.environment=stage.scene.environment;grid.visible=false;group3d.visible=true;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=LS.exposure;applyLights(center);renderer.setRenderTarget(null);renderer.render(scene,camera);
    // khung ams mờ của nhân vật đang chọn / đang trỏ chuột
    let ids=new Set(recording?[]:[selected?.actor,hover?.actor].filter(Boolean));
    if(ids.size){group3d.visible=false;scene.background=null;scene.fog=null;renderer.autoClear=false;let shown=[];
@@ -704,7 +704,52 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
     let jn=selected?.kind==='joint'?selected.name:hover?.kind==='joint'?hover.name:null;
     if(jn){for(let o of shown)o.visible=o.userData.joint===jn;scene.overrideMaterial=xrayJoint;renderer.render(scene,camera)}
     for(let o of shown)o.visible=false}
-  }finally{scene.overrideMaterial=null;scene.background=bg;scene.fog=fog;scene.environment=env;renderer.toneMapping=tm;grid.visible=gv;group3d.visible=false;renderer.autoClear=ac;for(let o of hidden)o.visible=true}}
+  }finally{scene.overrideMaterial=null;scene.background=bg;scene.fog=fog;scene.environment=env;renderer.toneMapping=tm;renderer.toneMappingExposure=te;grid.visible=gv;group3d.visible=false;renderer.autoClear=ac;for(let o of hidden)o.visible=true}}
+
+ // ---- Ánh sáng (lưu trên trình duyệt) ----
+ const LKEY='ams-3d-light',LDEF={exposure:1,keyI:1,az:null,el:null,keyColor:null,amb:1,rimI:0,rimColor:'#9cc4ff',soft:3};
+ let LS={...LDEF,...(()=>{try{return JSON.parse(localStorage.getItem(LKEY))||{}}catch{return {}}})()};
+ const saveL=()=>{try{localStorage.setItem(LKEY,JSON.stringify(LS))}catch{}};
+ let rim=null,keyBase=null;
+ function envDefaults(force=true){let k=stage.key;keyBase=k?{i:k.intensity,c:'#'+k.color.getHexString()}:null;
+  if(k&&(force||LS.az==null)){let d=k.position.clone().sub(k.target.position).normalize();LS.az=Math.round(Math.atan2(d.x,d.z)/rad);LS.el=Math.round(Math.asin(d.y)/rad);LS.keyColor=keyBase.c}
+  stage.envGroup.traverse(o=>{if(o.isLight&&o!==k&&o.userData.baseI==null)o.userData.baseI=o.intensity});syncPanel()}
+ function applyLights(center){let k=stage.key;
+  if(k&&keyBase){k.intensity=keyBase.i*LS.keyI;k.color.set(LS.keyColor||keyBase.c);let a=LS.az*rad,e=LS.el*rad;k.position.copy(k.target.position).add(new T.Vector3(Math.sin(a)*Math.cos(e),Math.sin(e),Math.cos(a)*Math.cos(e)).multiplyScalar(30));k.shadow.radius=LS.soft;k.shadow.blurSamples=Math.max(8,LS.soft*4)}
+  stage.envGroup.traverse(o=>{if(o.isLight&&o!==k&&o.userData.baseI!=null)o.intensity=o.userData.baseI*LS.amb});
+  if(!rim){rim=new T.DirectionalLight('#ffffff',0);group3d.add(rim,rim.target)}
+  rim.intensity=LS.rimI;rim.color.set(LS.rimColor);let a=((LS.az??0)+180)*rad,e=35*rad;rim.target.position.copy(center||new T.Vector3());rim.position.copy(rim.target.position).add(new T.Vector3(Math.sin(a)*Math.cos(e)*20,Math.sin(e)*20,Math.cos(a)*Math.cos(e)*20))}
+ const lightBtn=document.createElement('button');lightBtn.textContent='💡 Ánh sáng';lightBtn.title='Chỉnh đèn, phơi sáng, bóng đổ';
+ const panel=document.createElement('div');panel.id='p3dLight';panel.hidden=true;
+ css.textContent+='#p3dLight{position:fixed;top:52px;right:340px;z-index:50;width:260px;background:var(--panel);border:1px solid var(--line2);border-radius:8px;padding:10px 12px;display:grid;gap:7px;box-shadow:0 8px 24px #0008}#p3dLight label{display:grid;grid-template-columns:92px 1fr 38px;align-items:center;gap:6px;font-size:12px}#p3dLight input[type=range]{width:100%;height:auto;padding:0}#p3dLight input[type=color]{height:24px;padding:0 2px;width:100%}#p3dLight output{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}#p3dLight b{font-size:12px}';
+ const FIELDS=[['exposure','Phơi sáng',.3,2.5,.05],['keyI','Đèn chính',0,3,.05],['az','Hướng đèn (°)',-180,180,1],['el','Độ cao đèn (°)',3,88,1],['keyColor','Màu đèn chính'],['amb','Sáng môi trường',0,3,.05],['rimI','Đèn viền',0,6,.1],['rimColor','Màu đèn viền'],['soft','Bóng mềm',1,10,.5]];
+ const inputs={};
+ panel.append(Object.assign(document.createElement('b'),{textContent:'Ánh sáng 3D'}));
+ for(let [k,label,min,max,step] of FIELDS){let l=document.createElement('label'),i=document.createElement('input'),o=document.createElement('output');l.append(label,i);
+  if(min==null){i.type='color'}else{i.type='range';i.min=min;i.max=max;i.step=step;l.append(o)}
+  i.oninput=()=>{LS[k]=i.type==='color'?i.value:+i.value;o.textContent=i.type==='color'?'':(+i.value).toFixed(step<1?2:0);if(k==='amb')envIntensity(group3d);saveL();invalidate()};inputs[k]={i,o};panel.append(l)}
+ const resetL=document.createElement('button');resetL.textContent='Về mặc định của bối cảnh';resetL.onclick=()=>{Object.assign(LS,LDEF);envDefaults();envIntensity(group3d);saveL();invalidate()};panel.append(resetL);
+ function syncPanel(){for(let [k,{i,o}] of Object.entries(inputs)){let v=LS[k];if(v==null)continue;i.value=v;if(o)o.textContent=i.type==='color'?'':(+v).toFixed(+i.step<1?2:0)}}
+ document.body.append(panel);
+ lightBtn.onclick=()=>{panel.hidden=!panel.hidden;lightBtn.blur();syncPanel()};
+ bar.insertBefore(lightBtn,addBtn);
+
+ // ---- Camera dễ điều khiển hơn ----
+ // Trackpad Mac: 2 ngón = xoay quanh, Shift + 2 ngón = dịch, chụm = zoom. Chuột: con lăn vẫn là zoom.
+ $('view').addEventListener('wheel',e=>{if(!project||recording||$('cameraMode').value==='fly')return;
+  let mouse=e.deltaX===0&&e.wheelDeltaY!==undefined&&e.wheelDeltaY!==0&&Math.abs(e.wheelDeltaY)%120===0;
+  if(mouse&&!e.ctrlKey)return;   // để bộ zoom có sẵn xử lý
+  e.preventDefault();e.stopPropagation();let state=cameraForEdit();
+  if(e.ctrlKey)state[2]=Math.max(.15,Math.min(80,state[2]*Math.exp(e.deltaY*.01)));
+  else if(e.shiftKey)panCamera(state,-e.deltaX,-e.deltaY,canvas.clientHeight);
+  else turnCamera(state,-e.deltaX*.6,-e.deltaY*.6);
+  invalidate()},{capture:true,passive:false});
+ // Nhấp đúp: lấy chỗ nhấp (nhân vật / khớp / vật thể) làm tâm xoay camera.
+ canvas.addEventListener('dblclick',e=>{if(!project||recording)return;let s=pick(e),p=new T.Vector3();
+  if(s?.g){s.g.getWorldPosition(p);if(s.kind==='actor')p.y+=1}else{let r=canvas.getBoundingClientRect();ray3.setFromCamera(ptr3.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera);if(!ray3.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),p))return}
+  let state=cameraForEdit(),eye=cameraPosition(state);state[3]=p.x;state[4]=p.y;state[5]=p.z;let d=Math.hypot(eye[0]-p.x,eye[1]-p.y,eye[2]-p.z);state[2]=Math.max(.6,Math.min(d,6));
+  let back=[eye[0]-p.x,eye[1]-p.y,eye[2]-p.z].map(v=>v/(d||1));state[1]=Math.asin(Math.max(-1,Math.min(1,back[1])))/rad;state[0]=Math.atan2(back[0],back[2])/rad;
+  $('status').textContent='Tâm xoay camera: '+(s?.label||'mặt sàn')+' · F để lấy nét vùng đang chọn';invalidate()});
  globalThis.__amsP3D={get on(){return on},render:render3D};
  // Bấm trúng thân nhân vật 3D → chọn khớp ams gần điểm bấm nhất (đoạn xương khớp đó điều khiển).
  const ray3=new T.Raycaster(),ptr3=new T.Vector2(),segA=new T.Vector3(),segB=new T.Vector3(),cp=new T.Vector3(),seg=new T.Line3();

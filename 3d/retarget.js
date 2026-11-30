@@ -107,16 +107,40 @@ export function createRig(model) {
     .sort((a, b) => order(a.bone) - order(b.bone));
 
   // Ngón tay: gập quanh trục vuông góc với ngón, hướng về lòng bàn tay (ở tư thế nghỉ lòng tay nhìn -Z).
+  // Ngón cái: gập chéo qua lòng bàn tay (hướng về đốt giữa ngón trỏ/giữa), và đốt gốc có thêm động tác
+  // "áp" (opposition) xoay quanh trục dọc bàn tay về phía lòng tay — dùng giá trị Z của finger0 trong ams.
   const fingers = [];
   const FN = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
   for (const [s, S] of sides) FN.forEach((name, f) => {
+    const thumb = name === 'Thumb';
+    const palmTarget = (() => {
+      const a = B(`${S}HandIndex2`) || B(`${S}HandIndex1`), m = B(`${S}HandMiddle2`) || B(`${S}HandMiddle1`);
+      if (!a || !m) return null;
+      const handLen = worldP(a).distanceTo(worldP(B(S + 'Hand')));
+      return worldP(a).add(worldP(m)).multiplyScalar(.5).addScaledVector(BACK, handLen * .25);
+    })();
     for (let seg = 0; seg < 3; seg++) {
       const b = B(`${S}Hand${name}${seg + 1}`), c = B(`${S}Hand${name}${seg + 2}`);
       if (!b) continue;
       const dir = c ? worldP(c).sub(worldP(b)).normalize() : DOWN.clone();
-      const axisW = new V3().crossVectors(dir, BACK).normalize();
+      let axisW;
+      if (thumb && palmTarget) {
+        const toPalm = palmTarget.clone().sub(worldP(b)).normalize();
+        axisW = new V3().crossVectors(dir, toPalm);
+        if (axisW.lengthSq() < 1e-6) axisW = new V3().crossVectors(dir, BACK);
+      } else axisW = new V3().crossVectors(dir, BACK);
       if (axisW.lengthSq() < 1e-6) continue;
-      fingers.push({ bone: b, ams: `${s}_finger${f}_${seg}`, axis: axisW.applyQuaternion(worldQ(b).invert()) });
+      axisW.normalize();
+      const entry = { bone: b, ams: `${s}_finger${f}_${seg}`, axis: axisW.clone().applyQuaternion(worldQ(b).invert()) };
+      if (thumb && seg === 0 && c) {
+        // trục áp = trục dọc bàn tay; chọn chiều sao cho đầu ngón cái đi về phía lòng tay (-Z)
+        const hand = B(S + 'Hand'), long = handTip(S) ? worldP(handTip(S)).sub(worldP(hand)).normalize() : DOWN.clone();
+        const tip = worldP(c).sub(worldP(b));
+        const test = tip.clone().applyAxisAngle(long, .3);
+        const sign = test.z < tip.z ? 1 : -1;
+        entry.oppAxis = long.multiplyScalar(sign).applyQuaternion(worldQ(b).invert());
+      }
+      fingers.push(entry);
     }
   });
 
@@ -168,7 +192,7 @@ function twoBone(a, b, c, target) {
 /**
  * Đặt tư thế cho nhân vật từ kết quả fk của ams.
  * w = { pos: {khớp: [x,y,z]}, q: {khớp: [x,y,z,w]} } (toạ độ thế giới, đã gồm khoá chân).
- * fingerCurl(tênKhớp) → góc gập X (độ) của khớp ngón tay ams.
+ * fingerCurl(tênKhớp) → [x, y, z] (độ) của khớp ngón tay ams, hoặc chỉ số gập X.
  * opts.ikLegs / opts.ikArms: kéo cổ chân / cổ tay về đúng toạ độ ams.
  */
 export function applyPose(rig, w, fingerCurl, opts = {}) {
@@ -187,8 +211,10 @@ export function applyPose(rig, w, fingerCurl, opts = {}) {
     setWorldQ(m.bone, qa(q).multiply(m.M));
   }
   for (const f of rig.fingers) {
-    const deg = fingerCurl(f.ams); if (!deg) continue;
-    f.bone.quaternion.multiply(_q.setFromAxisAngle(f.axis, deg * Math.PI / 180));
+    const r = fingerCurl(f.ams); if (!r) continue;
+    const curl = typeof r === 'number' ? r : r[0], opp = typeof r === 'number' ? 0 : Math.abs(r[2] || 0);
+    if (f.oppAxis && opp) f.bone.quaternion.multiply(_q.setFromAxisAngle(f.oppAxis, opp * Math.PI / 180));
+    if (curl) f.bone.quaternion.multiply(_q.setFromAxisAngle(f.axis, curl * Math.PI / 180));
   }
   rig.wrap.updateMatrixWorld(true);
 
