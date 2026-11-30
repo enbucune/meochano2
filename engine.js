@@ -671,7 +671,7 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
  // ---- nạp thư viện 3D (chỉ khi bật lần đầu) ----
  function prep(obj){obj.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false}});return obj}
  function init(){return loading||(loading=(async()=>{say('Đang nạp 3D…');
-  const [R,S,G,F,SU]=await Promise.all([import('./3d/retarget.js?v=3'),import('./3d/stage.js?v=2'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/FBXLoader.js'),import('three/addons/utils/SkeletonUtils.js')]);
+  const [R,S,G,F,SU]=await Promise.all([import('./3d/retarget.js?v=4'),import('./3d/stage.js?v=2'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/FBXLoader.js'),import('three/addons/utils/SkeletonUtils.js')]);
   lib={R,S,gltf:new G.GLTFLoader(),fbx:new F.FBXLoader(),SU};
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
   stage=new S.Stage(renderer);group3d=new T.Group();group3d.visible=false;scene.add(group3d);group3d.add(stage.envGroup,stage.propGroup);
@@ -789,6 +789,9 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
  {const basePick=pick;pick=function(e){if(lib&&templates.has('Xbot')){let s=pick3D(e);if(s)return s;let h=pickRay(e);return h?.kind==='object'?h:null}return basePick(e)}}
  // ---- bật / tắt ----
  init().then(()=>{renderChars();invalidate()}).catch(()=>{});
+ // Động tác có sẵn của Xbot (idle, walk, run, agree, headShake + 2 tư thế), chuyển sẵn sang khớp ams.
+ // Gộp vào "Thư viện của anh" một lần; xoá trong thư viện thì không tự thêm lại.
+ (async()=>{const KEY='ams:xbotlib:v2';if(localStorage.getItem(KEY))return;try{let j=await (await fetch('./3d/xbot-motions.json?v=2')).json();for(let kind of ['poses','motions'])for(let k of Object.keys(myLib[kind]))if(/^Xbot · /.test(k))delete myLib[kind][k];let r=mergeLibrary(myLib,j);if(saveMyLib()){localStorage.setItem(KEY,'1');refreshMy();say(`Đã thêm ${r.added} động tác/tư thế Xbot vào Thư viện của anh (★ Xbot · …)`)}}catch(e){console.warn('Không nạp được động tác Xbot',e)}})();
  envSel.onchange=()=>{envSel.blur();if(stage)setEnv(envSel.value)};
  addBtn.onclick=()=>file.click();
  file.onchange=async()=>{let f=file.files[0];file.value='';if(!f||!lib)return;let name=f.name.replace(/\.(glb|fbx)$/i,''),url=URL.createObjectURL(f);say('Đang nạp '+f.name+'…');

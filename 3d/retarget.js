@@ -72,7 +72,7 @@ export function createRig(model, opts = {}) {
   for (const [, k] of map) bindWorld.set(k, worldQ(B(k)));
   const handTip = S => B(S + 'HandMiddle1') || B(S + 'HandIndex1');
   // Hướng lòng bàn tay ở bind: T-pose / A-pose của Mixamo có lòng bàn tay úp xuống (-Y).
-  const palmLocal = {}, fwdLocal = {};
+  const palmLocal = {}, fwdLocal = {}, upLocal = {};
   for (const [, S] of sides) {
     for (const k of [S + 'Arm', S + 'ForeArm', S + 'Hand']) {
       const b = B(k), child = k.endsWith('Hand') ? handTip(S) : B(k.endsWith('Arm') && !k.endsWith('ForeArm') ? S + 'ForeArm' : S + 'Hand');
@@ -81,6 +81,9 @@ export function createRig(model, opts = {}) {
       palmLocal[k] = palm.applyQuaternion(worldQ(b).invert());
     }
     for (const k of [S + 'UpLeg', S + 'Leg']) fwdLocal[k] = new V3(0, 0, 1).applyQuaternion(worldQ(B(k)).invert());
+    // Bắp tay: giữ trục gập khuỷu tự nhiên (hướng lên ở T-pose → hướng ra ngoài khi tay buông).
+    { const b = B(S + 'Arm'), dir = worldP(B(S + 'ForeArm')).sub(worldP(b)).normalize();
+      upLocal[S + 'Arm'] = ortho(new V3(0, 1, 0), dir).applyQuaternion(worldQ(b).invert()); }
   }
 
   // ---- Đưa về tư thế nghỉ của ams ----
@@ -91,7 +94,8 @@ export function createRig(model, opts = {}) {
     setWorldQ(b, frameRotation(p, s, P, S).multiply(W));
   };
   for (const [, S] of sides) {
-    alignTo(S + 'Arm', B(S + 'ForeArm'), palmLocal[S + 'Arm'], DOWN, BACK);
+    // bắp tay không xoắn (trục khuỷu = trục X của ams); cẳng tay và bàn tay mang phần úp lòng bàn tay ra sau
+    alignTo(S + 'Arm', B(S + 'ForeArm'), upLocal[S + 'Arm'], DOWN, new V3(S === 'Left' ? 1 : -1, 0, 0));
     alignTo(S + 'ForeArm', B(S + 'Hand'), palmLocal[S + 'ForeArm'], DOWN, BACK);
     alignTo(S + 'Hand', handTip(S), palmLocal[S + 'Hand'], DOWN, BACK);
     alignTo(S + 'UpLeg', B(S + 'Leg'), fwdLocal[S + 'UpLeg'], DOWN, FWD);
