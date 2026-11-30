@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Previs Studio · ams → nhân vật 3D</title>
+<style>:root{--bg:#0e1116;--panel:#161b22;--panel2:#1f2630;--line:#2b3440;--text:#e6ebf1;--muted:#8b98a8;--accent:#4cb3ff;--rec:#ff5468}*{box-sizing:border-box}html,body{height:100%;margin:0}body{background:var(--bg);color:var(--text);grid-template-rows:auto 1fr auto;grid-template-columns:1fr 270px;font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;display:grid;overflow:hidden}button,select,input[type=number]{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:6px;height:30px;padding:0 10px}button{cursor:pointer;white-space:nowrap}button:hover:not(:disabled),select:hover{border-color:#3d4a5a}button:disabled{opacity:.45;cursor:default}.primary{border-color:var(--accent);background:#1f5f99}.rec{border-color:var(--rec);color:#ffd2d8;background:#5a1d27}label{white-space:nowrap;align-items:center;gap:6px;display:inline-flex}header{background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap;grid-column:1/3;align-items:center;gap:8px;padding:8px 12px;display:flex}header b{margin-right:6px}.sep{background:var(--line);width:1px;height:22px}#viewport{background:#000;justify-content:center;align-items:center;min-height:0;display:flex;position:relative;overflow:hidden}#viewport canvas{display:block}#overlay{color:#cfd8e3;text-shadow:0 1px 2px #000;pointer-events:none;white-space:pre;font-size:12px;position:absolute;top:10px;left:12px}#drop{border:3px dashed var(--accent);background:#142846b3;justify-content:center;align-items:center;font-size:18px;display:none;position:absolute;inset:0}aside{background:var(--panel);border-left:1px solid var(--line);flex-direction:column;grid-area:2/2/4;gap:14px;padding:12px;display:flex;overflow:auto}aside h3{text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 6px;font-size:12px}.char{background:var(--panel2);border:1px solid var(--line);border-radius:8px;gap:6px;padding:8px;display:grid}.char .name{align-items:center;gap:6px;font-weight:600;display:flex}.swatch{border-radius:3px;flex:none;width:12px;height:12px}.char select{width:100%}.hint{color:var(--muted);margin:0;font-size:12px}footer{background:var(--panel);border-top:1px solid var(--line);grid-column:1;align-items:center;gap:10px;padding:8px 12px;display:flex}#time{flex:1}#clock{font-variant-numeric:tabular-nums;text-align:right;min-width:110px;color:var(--muted)}#progress{background:0 0;height:4px;position:absolute;bottom:0;left:0;right:0}#progress i{background:var(--rec);width:0;height:100%;display:block}#status{color:var(--muted);text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:120px;overflow:hidden}.toggles{gap:6px;display:grid}</style>
+  <script type="module" crossorigin src="./assets/index-CTYdHC1D.js"></script>
+</head>
+<body>
+<header>
+  <b>Previs Studio</b>
+  <select id="scene" title="Cảnh trong AI Motion Studio"></select>
+  <button id="open">Mở JSON / model…</button>
+  <input id="file" type="file" accept=".json,.glb,.fbx" multiple hidden>
+  <span class="sep"></span>
+  <label>Bối cảnh <select id="env"></select></label>
+  <label>Khung hình <select id="aspect">
+    <option value="16:9">16:9</option><option value="2.39:1">Điện ảnh 2.39:1</option><option value="9:16">9:16 dọc</option><option value="1:1">1:1</option>
+  </select></label>
+  <label>Camera <select id="camMode"><option value="ams">Theo cảnh ams</option><option value="free">Tự do (chuột)</option></select></label>
+  <label>Chất lượng <select id="quality"><option value="high">Cao</option><option value="low">Nhẹ</option></select></label>
+  <span class="sep"></span>
+  <label>Xuất <select id="res"><option value="1080">1080p</option><option value="1440">1440p</option><option value="2160">4K</option><option value="720">720p</option></select></label>
+  <button id="export" class="rec">● Xuất video</button>
+  <span id="status"></span>
+</header>
+<main id="viewport"><div id="overlay"></div><div id="drop">Thả file .json (cảnh ams) hoặc .glb / .fbx (nhân vật Mixamo)</div><div id="progress"><i></i></div></main>
+<aside>
+  <section><h3>Nhân vật</h3><div id="chars"></div>
+    <p class="hint">Model phải có khung xương Mixamo. Tải nhân vật miễn phí ở mixamo.com (định dạng FBX, "With Skin", T-pose) rồi thả vào đây.</p></section>
+  <section class="toggles"><h3>Hiển thị</h3>
+    <label><input type="checkbox" id="ikLegs" checked> Khoá chân đúng toạ độ ams (IK)</label>
+    <label><input type="checkbox" id="ikArms" checked> Cổ tay đúng toạ độ ams (IK)</label>
+    <label><input type="checkbox" id="skeleton"> Hiện khung ams để đối chiếu</label>
+    <label><input type="checkbox" id="tint" checked> Tô màu theo nhân vật (Xbot)</label>
+    <label><input type="checkbox" id="ao" checked> Đổ bóng khe (AO)</label>
+    <label><input type="checkbox" id="bloom" checked> Bloom nhẹ</label>
+    <label>Phơi sáng <input type="range" id="exposure" min="0.4" max="2" step="0.05" value="1"></label>
+  </section>
+  <section><h3>Phím tắt</h3><p class="hint">Space: phát/dừng · ← →: lùi/tiến 1 frame · Home: về đầu</p></section>
+</aside>
+<footer>
+  <button id="play" class="primary">▶ Phát</button>
+  <input id="time" type="range" min="0" max="10" step="0.001" value="0">
+  <span id="clock">0.00 / 0.00s</span>
+  <label>Tốc độ <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option></select></label>
+</footer>
+</body>
+</html>
