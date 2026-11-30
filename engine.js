@@ -645,3 +645,43 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
   w.addEventListener('pointerdown',e=>{if(e.target!==w||e.button!==0||!selected||recording)return;e.preventDefault();let x0=e.clientX,v0=f.get(),moved=false;w.setPointerCapture(e.pointerId);w.classList.add('scrub');playing=false;
    const mv=ev=>{let dx=ev.clientX-x0;if(!moved&&Math.abs(dx)<2)return;moved=true;let k=ev.shiftKey?10:ev.altKey?.1:1,v=+(v0+dx*f.step*.5*k).toFixed(4);f.set(v);rememberNode(selected.g);i.value=+v.toFixed(f.unit==='°'?1:3);invalidate()};
    const up=()=>{w.removeEventListener('pointermove',mv);w.classList.remove('scrub');if(moved)autoCommit()};w.addEventListener('pointermove',mv);w.addEventListener('pointerup',up,{once:true});w.addEventListener('pointercancel',up,{once:true})})}return r}}
+
+// ======================= 3D thật (Previs): nhân vật có skin + bối cảnh + bóng đổ, cùng cảnh/thời gian/camera =======================
+{
+ const PREVIS_URL='./previs/index.html?embed=1';
+ const ENVS=[['studio','Studio'],['dojo','Võ đường'],['day','Ban ngày'],['dusk','Hoàng hôn'],['night','Đêm trăng']];
+ let frame=null,ready=false,on=false,sentProject=null,sentRev=-1,lastKey='',exportingPrevis=false,chars=[],models=['Xbot'];
+ const css=document.createElement('style');css.textContent=`#previsFrame{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;background:#000;z-index:2}
+#previsBar{display:none;gap:6px;align-items:center}#previsBar.on{display:flex}#previsBtn.on{background:#1f5f99;border-color:var(--accent)}
+#previsBar select{max-width:120px}#previsChars{display:flex;gap:4px}`;document.head.append(css);
+ const btn=document.createElement('button');btn.id='previsBtn';btn.textContent='🎬 3D thật';btn.title='Xem cảnh bằng nhân vật 3D có ánh sáng, bóng đổ. Vẫn chỉnh bằng chuột như thường; Ghi video sẽ xuất bản 3D.';
+ const bar=document.createElement('div');bar.id='previsBar';
+ const env=document.createElement('select');env.title='Bối cảnh 3D';for(let [v,l] of ENVS)env.append(new Option(l,v));
+ const charsBox=document.createElement('span');charsBox.id='previsChars';
+ const file=document.createElement('input');file.type='file';file.accept='.glb,.fbx';file.hidden=true;
+ const load=document.createElement('button');load.textContent='+ Nhân vật';load.title='Nạp nhân vật Mixamo (.fbx/.glb) cho nhân vật đang chọn (mặc định nhân vật đầu tiên)';
+ bar.append(env,charsBox,load,file);
+ $('record').parentElement.before(bar);$('record').before(btn);
+ const send=m=>frame?.contentWindow?.postMessage(m,location.origin);
+ function renderChars(){charsBox.replaceChildren();for(let c of chars){let s=document.createElement('select');s.title='Model cho nhân vật '+c.id;for(let m of models)s.append(new Option(c.id+': '+m,m));s.value=c.model;s.onchange=()=>{send({type:'assign',id:c.id,model:s.value});s.blur()};charsBox.append(s)}}
+ function open(){if(frame)return;frame=document.createElement('iframe');frame.id='previsFrame';frame.src=PREVIS_URL;frame.title='3D thật';$('view').parentElement.append(frame);sentProject=null;ready=false}
+ function sync(){if(!on||!ready||!project||exportingPrevis)return;if(sentProject!==project||sentRev!==revision){sentProject=project;sentRev=revision;send({type:'project',project:JSON.parse(JSON.stringify(project))});lastKey=''}
+  let cam=(camDraft||cameraState()).slice(),key=time.toFixed(4)+'|'+cam.map(v=>(+v).toFixed(4)).join(',');if(key!==lastKey){lastKey=key;send({type:'frame',t:time,cam})}}
+ (function loop(){requestAnimationFrame(loop);sync()})();
+ window.addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==frame?.contentWindow||e.data?.source!=='previs')return;let m=e.data;
+  if(m.type==='ready'){ready=true;send({type:'env',value:env.value});sentProject=null;sync()}
+  else if(m.type==='status'){if(on)$('status').textContent='3D · '+m.text}
+  else if(m.type==='chars'){chars=m.chars;models=m.models;renderChars()}
+  else if(m.type==='exportDone'){exportingPrevis=false;$('record').textContent='● Ghi video';lastKey=''}});
+ btn.onclick=()=>{on=!on;btn.classList.toggle('on',on);bar.classList.toggle('on',on);if(on){open();frame.style.display='';lastKey='';sentProject=null}else if(frame)frame.style.display='none';btn.blur()};
+ env.onchange=()=>{send({type:'env',value:env.value});env.blur()};
+ load.onclick=()=>file.click();
+ file.onchange=()=>{let f=file.files[0];file.value='';if(!f)return;let id=selected?.actor||chars[0]?.id;send({type:'modelFile',file:f,id})};
+ // Khi bật 3D, nút Ghi video xuất bản 3D theo từng frame (không ghi màn hình).
+ window.addEventListener('click',e=>{if(!on||!e.target.closest?.('#record'))return;e.stopPropagation();e.preventDefault();
+  if(exportingPrevis){send({type:'cancelExport'});return}
+  if(!ready){$('status').textContent='3D đang nạp, thử lại sau giây lát';return}
+  let size=VIDEO_SIZES[$('videoSize').value]||[1920,1080];exportingPrevis=true;$('record').textContent='■ Huỷ xuất 3D';
+  send({type:'export',width:size[0],height:size[1],name:'ams'})},true);
+ Object.assign(window.ams,{previs:{get on(){return on},toggle:()=>btn.click(),env:v=>{env.value=v;env.onchange()}}});
+}
