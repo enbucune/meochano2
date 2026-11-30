@@ -138,7 +138,11 @@ export function createRig(model, opts = {}) {
       } else axisW = new V3().crossVectors(dir, BACK);
       if (axisW.lengthSq() < 1e-6) continue;
       axisW.normalize();
-      const entry = { bone: b, ams: `${s}_finger${f}_${seg}`, axis: axisW.clone().applyQuaternion(worldQ(b).invert()) };
+      const inv = worldQ(b).invert();
+      // xoè: quanh pháp tuyến lòng bàn tay; xoắn: quanh trục ngón. Đổi dấu tay phải để hai tay đối xứng.
+      const mirror = S === 'Right' ? -1 : 1;
+      const entry = { bone: b, ams: `${s}_finger${f}_${seg}`, axis: axisW.clone().applyQuaternion(inv),
+        spread: BACK.clone().multiplyScalar(mirror).applyQuaternion(inv), twist: dir.clone().multiplyScalar(mirror).applyQuaternion(inv) };
       if (thumb && seg === 0 && c) {
         // trục áp = trục dọc bàn tay; chọn chiều sao cho đầu ngón cái đi về phía lòng tay (-Z)
         const hand = B(S + 'Hand'), long = handTip(S) ? worldP(handTip(S)).sub(worldP(hand)).normalize() : DOWN.clone();
@@ -253,9 +257,11 @@ export function applyPose(rig, w, fingerCurl, opts = {}) {
   }
   for (const f of rig.fingers) {
     const r = fingerCurl(f.ams); if (!r) continue;
-    const curl = typeof r === 'number' ? r : r[0], opp = typeof r === 'number' ? 0 : Math.abs(r[2] || 0);
-    if (f.oppAxis && opp) f.bone.quaternion.multiply(_q.setFromAxisAngle(f.oppAxis, opp * Math.PI / 180));
-    if (curl) f.bone.quaternion.multiply(_q.setFromAxisAngle(f.axis, curl * Math.PI / 180));
+    const num = typeof r === 'number', curl = num ? r : r[0], tw = num ? 0 : r[1] || 0, z = num ? 0 : r[2] || 0, R = Math.PI / 180;
+    if (f.oppAxis) { if (z) f.bone.quaternion.multiply(_q.setFromAxisAngle(f.oppAxis, Math.abs(z) * R)); }   // ngón cái: Z = áp vào lòng tay
+    else if (z && f.spread) f.bone.quaternion.multiply(_q.setFromAxisAngle(f.spread, z * R));              // ngón khác: Z = xoè
+    if (tw && f.twist) f.bone.quaternion.multiply(_q.setFromAxisAngle(f.twist, tw * R));
+    if (curl) f.bone.quaternion.multiply(_q.setFromAxisAngle(f.axis, curl * R));
   }
   rig.wrap.updateMatrixWorld(true);
 

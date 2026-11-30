@@ -671,7 +671,7 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
  // ---- nạp thư viện 3D (chỉ khi bật lần đầu) ----
  function prep(obj){obj.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false}});return obj}
  function init(){return loading||(loading=(async()=>{say('Đang nạp 3D…');
-  const [R,S,G,F,SU]=await Promise.all([import('./3d/retarget.js?v=4'),import('./3d/stage.js?v=2'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/FBXLoader.js'),import('three/addons/utils/SkeletonUtils.js')]);
+  const [R,S,G,F,SU]=await Promise.all([import('./3d/retarget.js?v=5'),import('./3d/stage.js?v=2'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/FBXLoader.js'),import('three/addons/utils/SkeletonUtils.js')]);
   lib={R,S,gltf:new G.GLTFLoader(),fbx:new F.FBXLoader(),SU};
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
   stage=new S.Stage(renderer);group3d=new T.Group();group3d.visible=false;scene.add(group3d);group3d.add(stage.envGroup,stage.propGroup);
@@ -765,10 +765,11 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
  // Bấm trúng thân nhân vật 3D → chọn khớp ams gần điểm bấm nhất (đoạn xương khớp đó điều khiển).
  const ray3=new T.Raycaster(),ptr3=new T.Vector2(),segA=new T.Vector3(),segB=new T.Vector3(),cp=new T.Vector3(),seg=new T.Line3();
  const THICK=[[/^(hips|spine|chest)$/,.16],[/^head$|^neck$/,.11],[/shoulder$|clavicle$/,.065],[/elbow$|forearm$/,.055],[/wrist$/,.05],[/_hip$/,.09],[/knee$/,.07],[/ankle$/,.06]];
- const thick=n=>{for(let [re,v] of THICK)if(re.test(n))return v;return .03};
+ const thick=n=>{if(/finger/.test(n))return .013;for(let [re,v] of THICK)if(re.test(n))return v;return .03};
  const sa=new T.Vector3(),sb=new T.Vector3();
  const PICK=[['hips','Hips','Spine'],['spine','Spine','Spine1'],['chest','Spine1','Neck'],['neck','Neck','Head'],['head','Head','HeadTopEnd'],
-  ...['L','R'].flatMap(s=>{let S=s==='L'?'Left':'Right';return [[s+'_clavicle',S+'Shoulder',S+'Arm'],[s+'_shoulder',S+'Arm',S+'ForeArm'],[s+'_elbow',S+'ForeArm',S+'Hand'],[s+'_wrist',S+'Hand',S+'HandMiddle1'],[s+'_hip',S+'UpLeg',S+'Leg'],[s+'_knee',S+'Leg',S+'Foot'],[s+'_ankle',S+'Foot',S+'ToeBase']]})];
+  ...['L','R'].flatMap(s=>{let S=s==='L'?'Left':'Right';return [[s+'_clavicle',S+'Shoulder',S+'Arm'],[s+'_shoulder',S+'Arm',S+'ForeArm'],[s+'_elbow',S+'ForeArm',S+'Hand'],[s+'_wrist',S+'Hand',S+'HandMiddle1'],[s+'_hip',S+'UpLeg',S+'Leg'],[s+'_knee',S+'Leg',S+'Foot'],[s+'_ankle',S+'Foot',S+'ToeBase'],
+   ...['Thumb','Index','Middle','Ring','Pinky'].flatMap((F,f)=>[0,1,2].map(k=>[`${s}_finger${f}_${k}`,S+'Hand'+F+(k+1),S+'Hand'+F+(k+2)]))]})];
  function pick3D(e){let r=canvas.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,best=null;
   const toScreen=v=>{let p=v.clone().project(camera);return {x:(p.x+1)/2*r.width,y:(1-p.y)/2*r.height,z:p.z}};
   for(let a of actors){let rr=rigs.get(a.spec.id);if(!rr)continue;let b=rr.rig.bones,sc=rr.rig.wrap.scale.x;
@@ -777,7 +778,7 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
     let A=toScreen(sa),B=toScreen(sb);if(A.z>1||B.z>1)continue;
     let dx=B.x-A.x,dy=B.y-A.y,L=dx*dx+dy*dy,u=L?Math.max(0,Math.min(1,((mx-A.x)*dx+(my-A.y)*dy)/L)):0,px=A.x+u*dx,py=A.y+u*dy,d=Math.hypot(mx-px,my-py);
     let mid=sa.clone().lerp(sb,u),dist=camera.position.distanceTo(mid),rad3=thick(n)*r.height/(2*dist*Math.tan(camera.fov*Math.PI/360));
-    if(d>rad3+3)continue;let score=dist+d/Math.max(1,rad3)*.05;if(!best||score<best.score)best={score,dist,a,name:n}}}
+    if(d>rad3+3)continue;let score=d/Math.max(1,rad3)+dist*.3;/* ưu tiên đoạn xương gần chỗ bấm nhất trên màn hình, độ sâu chỉ để phân xử */if(!best||score<best.score)best={score,dist,a,name:n}}}
   if(!best)return null;ray3.setFromCamera(ptr3.set(mx/r.width*2-1,-my/r.height*2+1),camera);let propHit=ray3.intersectObjects(props,false)[0];if(propHit&&propHit.distance<best.dist-.25)return null;
   return {kind:'joint',actor:best.a.spec.id,name:best.name,g:best.a.joints[best.name],label:best.a.spec.id+' / '+best.name}}
  // Vòng xoay XYZ đặt tại khớp của thân 3D (dữ liệu vẫn ghi vào khớp ams tương ứng).
