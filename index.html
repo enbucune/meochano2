@@ -136,6 +136,15 @@ textarea{font:inherit;color:var(--text);background:var(--panel3);border:1px soli
 .stack select,.stack button{width:100%}
 .field .row>button{flex:none;width:auto}
 #inspector{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#inspector.sl{grid-template-columns:1fr;gap:4px}
+.slrow{display:grid;grid-template-columns:18px 1fr 64px;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0}
+.slrow input[type=range]{width:100%;margin:0;accent-color:var(--accent);cursor:pointer}
+.slrow input[type=number]{width:100%}
+.slrow .lim{grid-column:2/4;display:flex;justify-content:space-between;font-size:10px;margin-top:-4px;opacity:.7}
+.slrow.wide{grid-template-columns:64px 1fr 64px}
+.field input.fsl{width:100%;margin:2px 0 0;accent-color:var(--accent)}
+.fine{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--muted)}
+.fine select{width:auto}
 #inspector .inspTitle{grid-column:1/-1;font-size:12px;color:var(--muted);margin-top:2px}
 #inspector .insp{display:flex;align-items:center;gap:4px;font-size:12px;margin:0;color:var(--muted)}
 #inspector input{width:100%}
@@ -299,6 +308,11 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     </div>
     <div class="card"><h4 id="jointCardTitle">Khớp</h4>
      <div class="stack"><select id="jointPick" aria-label="Chọn khớp nhanh"></select><div id="inspector"></div></div>
+    </div>
+    <div class="card" id="camCard"><h4>Camera <span class="tag" id="camTag">đang xem</span></h4>
+     <div class="stack"><div id="camInsp"></div>
+      <p class="hint">Kéo thanh hoặc gõ số. Bấm vào thanh rồi dùng phím ← → để nhích từng bước nhỏ (Shift: ×10). Thả tay là tự lưu keyframe camera.</p>
+     </div>
     </div>
     <div class="card"><h4>Keyframe mới</h4>
      <div class="stack">
@@ -519,5 +533,5 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </dialog>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-<script type="module" src="./engine.js?v=0.24.6"></script>
+<script type="module" src="./engine.js?v=0.24.8"></script>
 </html>

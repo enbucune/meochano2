@@ -1,6 +1,6 @@
 import * as T from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import {TransformControls} from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/TransformControls.js';
-import {APP_VERSION,HAND_PRESETS,presetAngles,presetChannels,isPresetTrack,fingerJoints,sample,migrate,validate,optimize,stringifyProject,actorTracks,footLock,fullReport,RIG,objectName,attachAt,fk,evalPose,V,propTransform} from './core.js?v=0.23';
+import {APP_VERSION,HAND_PRESETS,presetAngles,presetChannels,isPresetTrack,fingerJoints,sample,migrate,validate,optimize,stringifyProject,actorTracks,footLock,fullReport,RIG,objectName,attachAt,fk,evalPose,V,propTransform,jointLimit} from './core.js?v=0.23';
 import {makeBVH,makeGLB,makeFlowPack,zipStore,poseKeypoints,drawOpenPose,cameraAt,frameTimes} from './exporters.js?v=0.23';
 import {POSES,MOTIONS,listMotions,applyPose,mirrorPose,applyMotion,extractClip,moveKeys,scaleRange,deleteFrames,addNote,makePrompt,runCommands,catalog,inspect,bakeProject,addObject,removeObject,duplicateObject,makeAiBrief,stringifyBrief,grabObject,releaseObject,dropObject,snapToHand,propHolds,HOLD_JOINTS,newLibrary,normLibrary,libPut,mergeLibrary,capturePose,useLibMotion} from './library.js?v=0.23';
 const $=id=>document.getElementById(id), rad=Math.PI/180;
@@ -816,4 +816,67 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
   finally{exporting3d=false;recording=false;recordSize=null;resize();$('record').textContent='● Ghi video';draw()}}
  window.addEventListener('click',e=>{if(!e.target.closest?.('#record'))return;e.stopPropagation();e.preventDefault();export3D()},true);
  Object.assign(window.ams,{previs:{get on(){return on},debug:{gizmo,jointPos3D,camera,canvas},env:v=>{envSel.value=v;envSel.onchange()},ready:()=>init(),pickAt:(x,y)=>{let s=pick3D({clientX:x,clientY:y});return s&&s.label}}});
+}
+
+/* ======================= v0.24.7: thanh kéo cho khớp, nhân vật, vật thể, camera, chuyển động ======================= */
+{
+ const SPAN={full:null,'40':40,'10':10};let spanMode=pref('sliderSpan')||'full';if(!(spanMode in SPAN))spanMode='full';
+ const fmt=(v,unit)=>+(+v).toFixed(unit==='°'?1:3);
+ /* phạm vi gốc của một trường: góc khớp theo giới hạn sinh học, còn lại theo loại */
+ function baseRange(kind,group,ax,name,v){
+  if(kind==='joint'){let l=jointLimit(name,ax);return l?[l[0],l[1]]:[-180,180]}
+  if(group==='Kích thước')return [.01,Math.max(5,Math.ceil(v*2))];
+  if(group==='Hướng'||group==='Xoay')return [Math.floor((v-180)/90)*90,Math.ceil((v+180)/90)*90];
+  if(ax==='y'&&kind!=='cam')return [Math.min(0,Math.floor(v-1)),Math.max(3,Math.ceil(v+2))];
+  return [Math.floor(v-8),Math.ceil(v+8)]}
+ /* chế độ mịn: thanh chỉ phủ ±N quanh giá trị lúc bắt đầu, nên mỗi pixel nhích rất ít */
+ function windowRange(b,v,unit,fixed){let n=SPAN[spanMode];if(!n||fixed)return b;let w=unit==='°'?n:n/40;let lo=Math.max(b[0],v-w),hi=Math.min(b[1],v+w);if(hi-lo<1e-6){lo=b[0];hi=b[1]}return [lo,hi]}
+ const sliders=[];
+ function makeRow(host,label,f,meta,onLive,onDone){
+  let row=document.createElement('div');row.className='slrow'+(label.length>2?' wide':'');let lab=document.createElement('span');lab.textContent=label;
+  let r=document.createElement('input');r.type='range';let n=document.createElement('input');n.type='number';n.step=meta.step;
+  let lim=document.createElement('div');lim.className='lim';let lo=document.createElement('span'),hi=document.createElement('span');lim.append(lo,hi);
+  let s={r,n,f,meta,lo,hi,drag:false};
+  const bounds=()=>{let v=f.get(),b=baseRange(meta.kind,meta.group,meta.ax,meta.name,v);if(meta.range)b=meta.range(v);let [a,c]=windowRange(b,v,meta.unit,meta.fixed);r.min=a;r.max=c;r.step=meta.fine;lo.textContent=fmt(a,meta.unit)+meta.unit;hi.textContent=fmt(c,meta.unit)+meta.unit;s.base=b};
+  s.bounds=bounds;
+  const live=v=>{if(!Number.isFinite(v))return;v=Math.max(s.base[0],Math.min(s.base[1],v));onLive(v);n.value=fmt(v,meta.unit);if(!s.drag)r.value=v};
+  r.addEventListener('pointerdown',()=>{s.drag=true});
+  r.addEventListener('input',()=>{s.drag=true;live(+r.value)});
+  r.addEventListener('change',()=>{s.drag=false;onDone();bounds();r.value=f.get()});
+  r.addEventListener('blur',()=>{s.drag=false});
+  r.addEventListener('keydown',e=>{if(!/^Arrow(Left|Right|Up|Down)$/.test(e.key))return;e.preventDefault();e.stopPropagation();let d=(/Right|Up/.test(e.key)?1:-1)*meta.fine*(e.shiftKey?10:1);live(+(f.get()+d).toFixed(4));r.value=f.get();clearTimeout(s.t);s.t=setTimeout(()=>{onDone();bounds();r.value=f.get()},400)});
+  n.onchange=()=>{live(parseFloat(n.value));onDone();bounds();r.value=f.get()};n.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')n.blur()};
+  row.append(lab,r,n,lim);host.append(row);bounds();r.value=f.get();n.value=fmt(f.get(),meta.unit);sliders.push(s);return s}
+ function syncSliders(){for(let s of sliders){if(!s.r.isConnected||s.drag)continue;let v=s.f.get();if(document.activeElement!==s.r)s.bounds();if(document.activeElement!==s.n)s.n.value=fmt(v,s.meta.unit);s.r.value=v}}
+
+ /* bảng thông số của đối tượng đang chọn: X/Y/Z giờ có thanh kéo + giới hạn hai đầu */
+ const _ri=renderInspector;
+ renderInspector=function(...a){let res=_ri.apply(this,a);let el=$('inspector');for(let i=sliders.length-1;i>=0;i--)if(!sliders[i].r.isConnected||sliders[i].host===el)sliders.splice(i,1);
+  let rows=inspectorRows();if(!rows.length){el.classList.remove('sl');return res}
+  el.replaceChildren();el.classList.add('sl');inspInputs=[];
+  let s0=selected;
+  let bar=document.createElement('div');bar.className='fine';bar.style.gridColumn='1/-1';bar.innerHTML='Độ mịn thanh <select><option value="full">Toàn dải</option><option value="40">±40° quanh vị trí</option><option value="10">±10° (rất mịn)</option></select>';
+  let sel=bar.querySelector('select');sel.value=spanMode;sel.title='Thu hẹp dải của thanh quanh giá trị hiện tại để nhích chính xác hơn (vị trí: ±1 m / ±25 cm)';
+  sel.onchange=()=>{spanMode=sel.value;pref('sliderSpan',spanMode);sel.blur();for(let s of sliders)if(s.r.isConnected){s.bounds();s.r.value=s.f.get()}};
+  el.append(bar);
+  for(let [title,fields] of rows){let lab=document.createElement('div');lab.className='inspTitle';lab.textContent=title;el.append(lab);
+   for(let f of fields){let unit=f.unit,meta={kind:s0.kind,group:title,ax:f.ax,name:s0.name,unit,step:f.step,fine:unit==='°'?.1:.005};
+    let s=makeRow(el,f.ax.toUpperCase(),f,meta,v=>{if(!selected)return;playing=false;f.set(v);rememberNode(selected.g);invalidate();draw()},()=>autoCommit());s.host=el;
+    if(s0.kind==='joint'){s.r.title=`Giới hạn khớp ${f.ax.toUpperCase()}: ${s.base[0]}° → ${s.base[1]}°`}}}
+  return res};
+ const _ui=updateInspector;updateInspector=function(){_ui();syncSliders()};
+
+ /* camera: luôn có thanh kéo, kể cả khi đang chọn khớp */
+ const CAM=[['Ngang',0,'°',{range:v=>[Math.round(v)-180,Math.round(v)+180]}],['Dọc',1,'°',{range:()=>[-89.5,89.5],fixed:true}],['Xa',2,'m',{range:v=>[.3,Math.max(30,Math.ceil(v*1.5))],fixed:true}],['Tâm X',3,'m',{}],['Tâm Y',4,'m',{}],['Tâm Z',5,'m',{}]];
+ let camHost=$('camInsp');
+ if(camHost){for(let [label,k,unit,extra] of CAM){let f={get:()=>project?(camDraft||cameraState())[k]:[0,15,5,0,1,0][k],set:v=>{let st=cameraForEdit();st[k]=v}};
+   let s=makeRow(camHost,label,f,{kind:'cam',group:'cam',ax:'xyz'[k-3]||'',unit,step:unit==='°'?1:.01,fine:unit==='°'?.1:.005,...extra},v=>{if(!project||recording)return;f.set(v);draw()},()=>autoCommit());s.host=camHost}
+  const tag=$('camTag');const _d=draw;draw=function(){_d();syncSliders();if(tag)tag.textContent=camDraft?'chưa lưu · K':'đang xem'}}
+
+ /* thông số chuyển động: thêm thanh kéo dưới mỗi ô số */
+ for(let [id,min,max,step] of [['mSpeed',.1,3,.05],['mDuration',.1,10,.05],['mDistance',0,10,.05],['mDirection',-180,180,1],['mHeight',0,2,.01]]){
+  let n=$(id);if(!n)continue;let r=document.createElement('input');r.type='range';r.className='fsl';r.min=min;r.max=max;r.step=step;r.value=n.value||n.placeholder||min;r.setAttribute('aria-label',n.parentElement.firstChild.textContent.trim());
+  r.oninput=()=>{n.value=r.value;n.dispatchEvent(new Event('input',{bubbles:true}))};r.onchange=()=>{n.dispatchEvent(new Event('change',{bubbles:true}));r.blur()};
+  n.addEventListener('input',()=>{if(n.value!=='')r.value=n.value});n.after(r)}
+ renderInspector();
 }
