@@ -189,12 +189,41 @@ export function deleteFrames(p,frames){let F=new Set(frames);eachKeyList(p,keys=
 const PROP_COLORS=['#64748b','#82916e','#776b58','#8b6f5a','#5f7d8c','#7a6a8f'];
 // Unique prop name ("Vật thể 5", or "Ghế gỗ 2" when duplicating)
 export function uniqueObjectName(p,base){let used=new Set((p.objects||[]).map((o,i)=>objectName(o,i).toLowerCase()));if(!used.has(base.toLowerCase()))return base;let m=/^(.*?)(?:\s+(\d+))?$/.exec(base),root=m[1],n=m[2]?+m[2]+1:2;while(used.has(`${root} ${n}`.toLowerCase()))n++;return `${root} ${n}`}
-export function addObject(p,{name,desc,position=[0,.25,0],size=[.5,.5,.5],color}={}){p.objects=p.objects||[];let i=p.objects.length,o={name:uniqueObjectName(p,(name||'').trim()||`Vật thể ${i+1}`),...(desc?{desc}:{}),position:position.map(Number),size:size.map(Number),color:color||PROP_COLORS[i%PROP_COLORS.length]};p.objects.push(o);return i}
+// Thư viện đạo cụ dựng sẵn. Trục dài luôn là X, chuôi / báng ở đầu -X để "Đặt khít vào lòng bàn tay" cầm đúng chuôi.
+// size là kích thước thật (m); vật vẫn là hộp bao khi tính toán, shape chỉ đổi hình hiển thị 3D.
+export const PROP_SHAPES={
+ sword:{label:'Kiếm',group:'Vũ khí',size:[1,.2,.04],color:'#c9d1d9',desc:'kiếm thẳng hai lưỡi, chuôi bọc da, chắn tay bằng đồng'},
+ saber:{label:'Đao',group:'Vũ khí',size:[1.05,.12,.04],color:'#c9d1d9',desc:'đao một lưỡi bản rộng, lưỡi hơi cong'},
+ katana:{label:'Kiếm Nhật',group:'Vũ khí',size:[1.02,.08,.08],color:'#c9d1d9',desc:'katana lưỡi cong, chuôi quấn dây, tsuba tròn'},
+ dagger:{label:'Dao găm',group:'Vũ khí',size:[.32,.08,.03],color:'#c9d1d9',desc:'dao găm lưỡi nhọn hai cạnh'},
+ knife:{label:'Dao',group:'Vũ khí',size:[.3,.05,.025],color:'#c9d1d9',desc:'dao một lưỡi, cán gỗ'},
+ spear:{label:'Giáo',group:'Vũ khí',size:[2.15,.1,.06],color:'#8b5a2b',desc:'giáo cán gỗ dài, mũi thép hình lá'},
+ staff:{label:'Gậy',group:'Vũ khí',size:[1.6,.04,.04],color:'#8b5a2b',desc:'gậy gỗ tròn'},
+ axe:{label:'Rìu',group:'Vũ khí',size:[.7,.26,.04],color:'#8b5a2b',desc:'rìu cán gỗ, lưỡi thép'},
+ hammer:{label:'Búa',group:'Vũ khí',size:[.5,.16,.08],color:'#8b5a2b',desc:'búa cán gỗ, đầu sắt'},
+ pistol:{label:'Súng ngắn',group:'Vũ khí',size:[.2,.14,.035],color:'#2b2e33',desc:'súng ngắn bán tự động màu đen'},
+ rifle:{label:'Súng trường',group:'Vũ khí',size:[1.05,.24,.06],color:'#2b2e33',desc:'súng trường báng gỗ, nòng thép, có ống ngắm'},
+ shotgun:{label:'Súng săn',group:'Vũ khí',size:[1.1,.16,.05],color:'#2b2e33',desc:'súng săn hai nòng, báng gỗ'},
+ bow:{label:'Cung',group:'Vũ khí',size:[1.3,.3,.04],color:'#8b5a2b',desc:'cung gỗ có dây'},
+ shield:{label:'Khiên',group:'Vũ khí',size:[.6,.6,.08],color:'#7a4a2a',desc:'khiên tròn gỗ bọc viền sắt'},
+ bat:{label:'Gậy bóng chày',group:'Vũ khí',size:[.85,.07,.07],color:'#c49a6c',desc:'gậy bóng chày gỗ'},
+ chair:{label:'Ghế',group:'Đồ vật',size:[.45,.9,.45],color:'#8b5a2b',desc:'ghế gỗ có lưng tựa'},
+ table:{label:'Bàn',group:'Đồ vật',size:[1.2,.75,.7],color:'#8b5a2b',desc:'bàn gỗ bốn chân'},
+ crate:{label:'Thùng gỗ',group:'Đồ vật',size:[.6,.6,.6],color:'#9a6b3f',desc:'thùng gỗ đóng nẹp'},
+ barrel:{label:'Thùng phuy',group:'Đồ vật',size:[.58,.88,.58],color:'#3f6b8a',desc:'thùng phuy sắt sơn xanh'},
+ bottle:{label:'Chai',group:'Đồ vật',size:[.08,.3,.08],color:'#2f7a4a',desc:'chai thuỷ tinh xanh'},
+ cup:{label:'Cốc',group:'Đồ vật',size:[.09,.1,.09],color:'#e8e2d6',desc:'cốc sứ có quai'},
+ phone:{label:'Điện thoại',group:'Đồ vật',size:[.075,.155,.009],color:'#1c1f24',desc:'điện thoại thông minh màn hình đen'},
+ book:{label:'Sách',group:'Đồ vật',size:[.16,.23,.035],color:'#7a2e2e',desc:'quyển sách bìa cứng'},
+ ball:{label:'Quả bóng',group:'Đồ vật',size:[.22,.22,.22],color:'#e8e2d6',desc:'quả bóng'},
+ rock:{label:'Tảng đá',group:'Đồ vật',size:[.6,.4,.5],color:'#7d7a74',desc:'tảng đá xám'},
+};
+export function addObject(p,{name,desc,position=[0,.25,0],size=[.5,.5,.5],color,shape}={}){p.objects=p.objects||[];let i=p.objects.length,o={name:uniqueObjectName(p,(name||'').trim()||`Vật thể ${i+1}`),...(desc?{desc}:{}),...(PROP_SHAPES[shape]?{shape}:{}),position:position.map(Number),size:size.map(Number),color:color||PROP_COLORS[i%PROP_COLORS.length]};p.objects.push(o);return i}
 // Remove prop i; tracks of later props are renumbered so their animation stays attached to the right box.
 export function removeObject(p,i){if(!p.objects?.[i])throw Error('Không có vật thể '+i);p.objects.splice(i,1);p.tracks=p.tracks.filter(t=>t.actor!=='@object:'+i).map(t=>{let m=/^@object:(\d+)$/.exec(t.actor);return m&&+m[1]>i?{...t,actor:'@object:'+(+m[1]-1)}:t});return p.objects.length}
 // Duplicate prop i as a static copy at its pose at time t, shifted by `offset`.
 export function duplicateObject(p,i,t=0,offset=[.6,0,0]){let o=p.objects?.[i];if(!o)throw Error('Không có vật thể '+i);let tr=ax=>p.tracks.find(x=>x.actor==='@object:'+i&&x.axis===ax),val=(ax,d)=>{let k=tr(ax);return k?sample(k.keys,t):d};
- let pos=[0,1,2].map(k=>val('p'+'xyz'[k],o.position[k])+offset[k]),size=[0,1,2].map(k=>val('s'+'xyz'[k],o.size[k]));let j=addObject(p,{name:uniqueObjectName(p,objectName(o,i)),desc:o.desc,position:pos,size,color:o.color});
+ let pos=[0,1,2].map(k=>val('p'+'xyz'[k],o.position[k])+offset[k]),size=[0,1,2].map(k=>val('s'+'xyz'[k],o.size[k]));let j=addObject(p,{name:uniqueObjectName(p,objectName(o,i)),desc:o.desc,position:pos,size,color:o.color,shape:o.shape});
  for(let k=0;k<3;k++){let r=val('r'+'xyz'[k],0);if(Math.abs(r)>1e-6)p.tracks.push({actor:'@object:'+j,joint:'$root',axis:'r'+'xyz'[k],keys:[[0,+r.toFixed(3)]]})}return j}
 export function addNote(p,{t,until,text,actor,motion}){p.notes=p.notes||[];let n={t:snap(p,t),text};if(until!==undefined)n.until=snap(p,until);if(actor)n.actor=actor;if(motion)n.motion=motion;p.notes.push(n);p.notes.sort((a,b)=>a.t-b.t);return n}
 export function setCamera(p,{at=0,azimuth=0,elevation=15,distance=5,target=[0,1,0],ease='smooth'}){p.cameraKeys=p.cameraKeys||[];let t=snap(p,at);p.cameraKeys=p.cameraKeys.filter(k=>frameOf(p,k[0])!==frameOf(p,t));p.cameraKeys.push([t,azimuth,elevation,distance,ease,...target]);p.cameraKeys.sort((a,b)=>a[0]-b[0])}

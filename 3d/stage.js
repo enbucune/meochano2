@@ -75,6 +75,89 @@ function materialFor(spec) {
   return new THREE.MeshStandardMaterial({ map: tex('concrete'), color, roughness: .75 });
 }
 
+// ---------- Đạo cụ dựng sẵn (vũ khí, đồ vật) ----------
+// Mỗi hàm dựng theo mét, trục dài X, chuôi ở đầu -X. buildProps chuẩn hoá về hộp 1×1×1 rồi co giãn theo size của vật.
+function propMats(spec) {
+  const accent = new THREE.Color(spec.color || '#8892a0');
+  const woodTex = tex('wood');
+  return {
+    steel: new THREE.MeshStandardMaterial({ map: tex('metal'), color: '#dfe5ea', metalness: .92, roughness: .22 }),
+    dark: new THREE.MeshStandardMaterial({ color: '#2a2420', roughness: .85 }),
+    gold: new THREE.MeshStandardMaterial({ color: '#c9a24a', metalness: .9, roughness: .3 }),
+    gun: new THREE.MeshStandardMaterial({ color: '#2b2e33', metalness: .55, roughness: .45 }),
+    wood: new THREE.MeshStandardMaterial({ map: woodTex, color: '#d9b48a', roughness: .7 }),
+    accent: new THREE.MeshStandardMaterial({ color: accent, roughness: .55 }),
+    glass: new THREE.MeshStandardMaterial({ color: accent, roughness: .08, metalness: .1, transparent: true, opacity: .7 }),
+    stone: new THREE.MeshStandardMaterial({ map: tex('stone'), color: accent.clone().lerp(new THREE.Color('#ffffff'), .4), roughness: .95 }),
+    black: new THREE.MeshStandardMaterial({ color: '#0d0f12', roughness: .25, metalness: .3 }),
+  };
+}
+const SHAPE_BUILDERS = (() => {
+  const box = (g, m, x0, x1, y0, y1, z0, z1) => { const o = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), m); o.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); g.add(o); return o; };
+  const rodX = (g, m, x0, x1, r, y = 0, z = 0, seg = 16) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, x1 - x0, seg), m); o.rotation.z = Math.PI / 2; o.position.set((x0 + x1) / 2, y, z); g.add(o); return o; };
+  const rodY = (g, m, y0, y1, r, x = 0, z = 0, r2 = r, seg = 16) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r2, r, y1 - y0, seg), m); o.position.set(x, (y0 + y1) / 2, z); g.add(o); return o; };
+  const ball = (g, m, r, x, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), m); o.position.set(x, y, z); g.add(o); return o; };
+  // tấm phẳng trong mặt XY từ đường viền, dày `t` theo Z
+  const plate = (g, m, pts, t, bevel = 0) => { const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))); const geo = new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1 }); geo.translate(0, 0, -t / 2); const o = new THREE.Mesh(geo, m); g.add(o); return o; };
+  const curve = (x0, x1, y0, y1, sag, n = 16) => Array.from({ length: n + 1 }, (_, i) => { const t = i / n; return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + sag * Math.sin(Math.PI * t * .9)]; });
+  const lathe = (g, m, prof, seg = 28) => { const o = new THREE.Mesh(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), seg), m); g.add(o); return o; };
+  return {
+    sword(g, M) { ball(g, M.gold, .024, .012); rodX(g, M.dark, .02, .22, .016); box(g, M.gold, .22, .245, -.1, .1, -.015, .015);
+      plate(g, M.steel, [[.245, -.024], [.9, -.02], [1, 0], [.9, .02], [.245, .024]], .007, .0015); },
+    saber(g, M) { ball(g, M.gold, .02, .01); rodX(g, M.dark, .015, .24, .016); rodX(g, M.gold, .24, .255, .045, 0, 0, 24);
+      const lo = curve(.255, 1.05, -.03, .01, -.03), hi = curve(1.05, .255, .03, .03, -.05).slice(1); plate(g, M.steel, [...lo, ...hi], .006, .0015); },
+    katana(g, M) { rodX(g, M.dark, 0, .27, .017); rodX(g, M.gold, .27, .28, .04, 0, 0, 24);
+      const lo = curve(.28, 1.02, -.014, .02, -.035), hi = curve(1.02, .28, .016, .014, -.03).slice(1); plate(g, M.steel, [...lo, ...hi], .006, .001); },
+    dagger(g, M) { ball(g, M.gold, .014, .008); rodX(g, M.dark, .01, .11, .012); box(g, M.gold, .11, .122, -.04, .04, -.01, .01);
+      plate(g, M.steel, [[.122, -.016], [.27, -.01], [.32, 0], [.27, .01], [.122, .016]], .005, .001); },
+    knife(g, M) { box(g, M.wood, 0, .12, -.012, .012, -.01, .01); plate(g, M.steel, [[.12, -.012], [.25, -.014], [.3, .012], [.12, .014]], .003, .0005); },
+    spear(g, M) { rodX(g, M.wood, 0, 1.9, .015); rodX(g, M.gold, 1.88, 1.92, .02); plate(g, M.steel, [[1.92, 0], [1.97, -.035], [2.15, 0], [1.97, .035]], .01, .002);
+      const t = new THREE.Mesh(new THREE.ConeGeometry(.04, .09, 12), M.accent); t.rotation.z = Math.PI / 2; t.position.set(1.86, 0, 0); g.add(t); },
+    staff(g, M) { rodX(g, M.wood, 0, 1.6, .019); rodX(g, M.dark, 0, .05, .021); rodX(g, M.dark, 1.55, 1.6, .021); },
+    axe(g, M) { rodX(g, M.wood, 0, .7, .017); box(g, M.gun, .56, .66, -.03, .04, -.018, .018);
+      plate(g, M.steel, [[.57, .04], [.66, .04], [.7, .12], [.68, .22], [.6, .2], [.58, .1]], .012, .002); },
+    hammer(g, M) { rodX(g, M.wood, 0, .45, .016); box(g, M.gun, .42, .5, -.06, .1, -.04, .04); },
+    pistol(g, M) { box(g, M.gun, 0, .2, .055, .09, -.015, .015); rodX(g, M.black, .19, .201, .006, .072);
+      const grip = box(g, M.dark, -.015, .035, -.05, .06, -.016, .016); grip.rotation.z = .25; grip.position.x = .02;
+      const tg = new THREE.Mesh(new THREE.TorusGeometry(.018, .003, 6, 16, Math.PI), M.gun); tg.rotation.z = Math.PI; tg.position.set(.07, .05, 0); g.add(tg); },
+    rifle(g, M) { plate(g, M.wood, [[0, -.08], [0, .03], [.32, .04], [.32, -.01], [.12, -.03]], .04, .003);
+      box(g, M.gun, .3, .62, -.015, .04, -.022, .022); rodX(g, M.gun, .62, 1.05, .01, .02); box(g, M.dark, .42, .47, -.1, -.015, -.012, .012);
+      rodX(g, M.black, .38, .6, .018, .075); box(g, M.gun, .45, .5, .04, .06, -.008, .008); box(g, M.wood, .62, .85, -.01, .01, -.02, .02); },
+    shotgun(g, M) { plate(g, M.wood, [[0, -.08], [0, .02], [.3, .03], [.3, -.01], [.1, -.03]], .04, .003); box(g, M.gun, .3, .42, -.02, .035, -.022, .022);
+      rodX(g, M.gun, .42, 1.1, .012, .02, -.012); rodX(g, M.gun, .42, 1.1, .012, .02, .012); box(g, M.wood, .45, .72, -.015, .005, -.022, .022); },
+    bow(g, M) { const pts = []; for (let i = 0; i <= 24; i++) { const t = i / 24, x = t * 1.3; pts.push(new THREE.Vector3(x, .26 * Math.sin(Math.PI * t), 0)); }
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, .012, 8), M.wood)); rodX(g, M.dark, .6, .7, .018, .26);
+      rodX(g, new THREE.MeshStandardMaterial({ color: '#e8e2d6', roughness: .9 }), 0, 1.3, .0015); },
+    shield(g, M) { const d = new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, .03, 48), M.accent); d.rotation.x = Math.PI / 2; g.add(d);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(.3, .012, 8, 48), M.steel); g.add(rim);
+      const boss = new THREE.Mesh(new THREE.SphereGeometry(.07, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.steel); boss.rotation.x = Math.PI / 2; boss.position.z = .015; g.add(boss);
+      box(g, M.dark, -.08, .08, -.015, .015, -.05, -.015); },
+    bat(g, M) { const o = new THREE.Mesh(new THREE.CylinderGeometry(.035, .013, .85, 20), M.wood); o.rotation.z = -Math.PI / 2; o.position.x = .425; g.add(o); rodX(g, M.dark, 0, .02, .02); },
+    chair(g, M) { box(g, M.wood, -.225, .225, .42, .46, -.225, .225); for (const [x, z] of [[-.2, -.2], [.2, -.2], [-.2, .2], [.2, .2]]) box(g, M.wood, x - .02, x + .02, 0, .42, z - .02, z + .02);
+      box(g, M.wood, -.2, -.17, .46, .9, -.225, .225); box(g, M.wood, -.21, -.18, .6, .85, -.2, .2); },
+    table(g, M) { box(g, M.wood, -.6, .6, .71, .75, -.35, .35); for (const [x, z] of [[-.55, -.3], [.55, -.3], [-.55, .3], [.55, .3]]) box(g, M.wood, x - .03, x + .03, 0, .71, z - .03, z + .03); },
+    crate(g, M) { box(g, M.wood, -.3, .3, -.3, .3, -.3, .3); const s = .305, w = .04;
+      for (const y of [-s + w / 2, s - w / 2]) for (const z of [-s + w / 2, s - w / 2]) box(g, M.dark, -s, s, y - w / 2, y + w / 2, z - w / 2, z + w / 2); },
+    barrel(g, M) { lathe(g, M.accent, [[0, 0], [.27, 0], [.29, .44], [.27, .88], [0, .88]]); for (const y of [.15, .44, .73]) { const r = new THREE.Mesh(new THREE.TorusGeometry(y === .44 ? .29 : .282, .01, 6, 40), M.gun); r.rotation.x = Math.PI / 2; r.position.y = y; g.add(r); } },
+    bottle(g, M) { lathe(g, M.glass, [[0, 0], [.04, 0], [.04, .18], [.016, .24], [.014, .3], [0, .3]]); },
+    cup(g, M) { lathe(g, M.accent, [[0, 0], [.04, 0], [.045, .1], [.04, .1], [.036, .01], [0, .01]]); const h = new THREE.Mesh(new THREE.TorusGeometry(.025, .006, 8, 16), M.accent); h.position.set(.05, .05, 0); g.add(h); },
+    phone(g, M) { const o = box(g, M.accent, -.0375, .0375, -.0775, .0775, -.0045, .0045); void o; box(g, M.black, -.034, .034, -.072, .072, .0045, .005); },
+    book(g, M) { box(g, M.accent, -.08, .08, -.115, .115, -.0175, .0175); box(g, new THREE.MeshStandardMaterial({ color: '#efe8d8', roughness: .9 }), -.076, .078, -.111, .111, -.015, .015); },
+    ball(g, M) { ball(g, M.accent, .11, 0); },
+    rock(g, M) { const geo = new THREE.IcosahedronGeometry(.3, 2), p = geo.attributes.position, r = rng(17); for (let i = 0; i < p.count; i++) { const k = .8 + r() * .35; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * .7, p.getZ(i) * k * .85); } geo.computeVertexNormals(); g.add(new THREE.Mesh(geo, M.stone)); },
+  };
+})();
+export const PROP_SHAPE_KEYS = Object.keys(SHAPE_BUILDERS);
+function buildShape(spec) {
+  const inner = new THREE.Group(); SHAPE_BUILDERS[spec.shape](inner, propMats(spec));
+  const bb = new THREE.Box3().setFromObject(inner), size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+  for (const k of ['x', 'y', 'z']) size[k] = Math.max(size[k], 1e-4);
+  const norm = new THREE.Group(); norm.add(inner); inner.position.copy(c).multiplyScalar(-1); norm.scale.set(1 / size.x, 1 / size.y, 1 / size.z);
+  const outer = new THREE.Group(); outer.add(norm); outer.userData.shape = spec.shape;
+  outer.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  return outer;
+}
+
 // ---------- Môi trường ----------
 export const ENVIRONMENTS = {
   studio: 'Studio (phông xám, đèn 3 điểm)',
@@ -182,8 +265,9 @@ export class Stage {
 
   // ---------- Vật thể ams ----------
   buildProps(objects) {
-    for (const m of this.props) { m.geometry.dispose(); m.material.dispose(); this.propGroup.remove(m); }
+    for (const m of this.props) { m.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const x of [].concat(o.material)) x.dispose(); } }); this.propGroup.remove(m); }
     this.props = (objects || []).map(o => {
+      if (SHAPE_BUILDERS[o.shape]) { const g = buildShape(o); this.propGroup.add(g); return g; }
       const m = new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 3, .04), materialFor(o));
       m.castShadow = m.receiveShadow = true; this.propGroup.add(m); return m;
     });
@@ -192,7 +276,7 @@ export class Stage {
     transforms.forEach((tf, i) => {
       const m = this.props[i]; if (!m) return;
       m.position.fromArray(tf.pos); m.quaternion.set(tf.q[0], tf.q[1], tf.q[2], tf.q[3]); m.scale.fromArray(tf.size);
-      const tx = m.material.map; if (tx) { tx.repeat.set(Math.max(1, Math.round(Math.max(tf.size[0], tf.size[2]))), Math.max(1, Math.round(tf.size[1]))); }
+      const tx = m.isMesh && m.material.map; if (tx) { tx.repeat.set(Math.max(1, Math.round(Math.max(tf.size[0], tf.size[2]))), Math.max(1, Math.round(tf.size[1]))); }
     });
   }
 }

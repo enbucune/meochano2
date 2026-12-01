@@ -104,6 +104,37 @@
           "desc": {
             "type": "string",
             "description": "Mô tả hình dung cho AI tạo video: chất liệu, màu, kiểu dáng, công dụng (vd \"ghế gỗ sồi lưng cao, sơn nâu\")."
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "sword",
+              "saber",
+              "katana",
+              "dagger",
+              "knife",
+              "spear",
+              "staff",
+              "axe",
+              "hammer",
+              "pistol",
+              "rifle",
+              "shotgun",
+              "bow",
+              "shield",
+              "bat",
+              "chair",
+              "table",
+              "crate",
+              "barrel",
+              "bottle",
+              "cup",
+              "phone",
+              "book",
+              "ball",
+              "rock"
+            ],
+            "description": "Hình dáng hiển thị 3D (tuỳ chọn; mặc định là hộp). Vật vẫn tính như hộp size; trục dài là X, chuôi / báng ở đầu -X."
           }
         }
       }
