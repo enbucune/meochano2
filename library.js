@@ -40,10 +40,11 @@ for(let n of ['stand','guard','punch','block','dodge','sit','sword_ready','sword
 // ---------------------------------------------------------------- keys / tracks primitives
 export function findTrack(p,actor,joint,axis){return p.tracks.find(t=>t.actor===actor&&t.joint===joint&&t.axis===axis)}
 function restOf(p,actor,joint,axis){let c=p.characters.find(c=>c.id===actor);if(joint==='$root')return axis==='yaw'?(c?.yaw||0):(c?.position['xyz'.indexOf(axis)]??0);if(axis==='preset')return 'open';if(axis==='contact')return 0;return 0}
+export function motionKeyTimes(p){return [...new Set(p.tracks.flatMap(t=>t.keys.map(k=>k[0])))].sort((a,b)=>a-b)}
 export function sceneKeyTimes(p){return [...new Set([...p.tracks.flatMap(t=>t.keys.map(k=>k[0])),...(p.cameraKeys||[]).map(k=>k[0])])].sort((a,b)=>a-b)}
 // Set one key; a new track created after t=0 holds the rest value until the previous scene key (same rule as the K button).
 export function setKey(p,actor,joint,axis,t,v,ease='smooth'){t=Math.min(Math.max(0,snap(p,t)),600);let tr=findTrack(p,actor,joint,axis);
- if(!tr){tr={actor,joint,axis,keys:[]};p.tracks.push(tr);if(frameOf(p,t)>0&&axis!=='attach'){let base=restOf(p,actor,joint,axis),prior=sceneKeyTimes(p).filter(k=>frameOf(p,k)<frameOf(p,t)).at(-1)||0;tr.keys.push([0,base,'hold']);if(frameOf(p,prior)>0)tr.keys.push([prior,base,'hold'])}}
+ if(!tr){tr={actor,joint,axis,keys:[]};p.tracks.push(tr);if(frameOf(p,t)>0&&axis!=='attach'){let base=restOf(p,actor,joint,axis),prior=motionKeyTimes(p).filter(k=>frameOf(p,k)<frameOf(p,t)).at(-1)||0;tr.keys.push([0,base,'hold']);if(frameOf(p,prior)>0)tr.keys.push([prior,base,'hold'])}}
  tr.keys=tr.keys.filter(k=>frameOf(p,k[0])!==frameOf(p,t));let key=[t,v];if(ease&&axis!=='contact'&&axis!=='attach')key.push(ease);tr.keys.push(key);tr.keys.sort((a,b)=>a[0]-b[0]);if(t>p.duration)p.duration=Math.min(600,Math.ceil(t));return tr}
 const stepAt=(keys,t,dflt)=>{if(!keys?.length)return dflt;let v=keys[0][1];for(let k of keys){if(k[0]>t)break;v=k[1]}return v};
 export function presetAt(p,actor,side,t){let tr=findTrack(p,actor,side+'_hand','preset');return tr?stepAt(tr.keys,t,'open'):null}
@@ -172,18 +173,19 @@ export function extractClip(p,actor,t1,t2,{name,label}={}){let st=evalLocal(p,ac
  let clip={label:label||name,duration:+(t2-t1).toFixed(4),channels:ch};if(name){p.library=p.library||{};p.library.motions=p.library.motions||{};p.library.motions[name]=clip}return clip}
 
 // ---------------------------------------------------------------- timeline range ops (whole scene: all tracks + camera)
-function eachKeyList(p,fn){for(let tr of p.tracks)tr.keys=fn(tr.keys,tr);if(p.cameraKeys)p.cameraKeys=fn(p.cameraKeys,null)}
+// layer: 'motion' = nhân vật + vật thể, 'camera' = cameraKeys, bỏ trống = cả hai.
+function eachKeyList(p,fn,layer){if(layer!=='camera')for(let tr of p.tracks)tr.keys=fn(tr.keys,tr);if(layer!=='motion'&&p.cameraKeys)p.cameraKeys=fn(p.cameraKeys,null)}
 // Move (or copy) every key whose frame is in `frames` by deltaSeconds. Collisions at the destination are overwritten.
-export function moveKeys(p,frames,delta,{copy=false}={}){let F=new Set(frames),df=Math.round(delta*p.fps);if(!df)return 0;let n=0;
- eachKeyList(p,keys=>{let sel=keys.filter(k=>F.has(frameOf(p,k[0])));if(!sel.length)return keys;n+=sel.length;let moved=sel.map(k=>{let c=k.slice();c[0]=Math.max(0,(frameOf(p,k[0])+df)/p.fps);return c}),dest=new Set(moved.map(k=>frameOf(p,k[0])));let rest=(copy?keys:keys.filter(k=>!F.has(frameOf(p,k[0])))).filter(k=>!dest.has(frameOf(p,k[0])));let out=[...rest,...moved].sort((a,b)=>a[0]-b[0]);return out.filter((k,i)=>i===out.length-1||frameOf(p,k[0])!==frameOf(p,out[i+1][0]))});
+export function moveKeys(p,frames,delta,{copy=false,layer}={}){let F=new Set(frames),df=Math.round(delta*p.fps);if(!df)return 0;let n=0;
+ eachKeyList(p,keys=>{let sel=keys.filter(k=>F.has(frameOf(p,k[0])));if(!sel.length)return keys;n+=sel.length;let moved=sel.map(k=>{let c=k.slice();c[0]=Math.max(0,(frameOf(p,k[0])+df)/p.fps);return c}),dest=new Set(moved.map(k=>frameOf(p,k[0])));let rest=(copy?keys:keys.filter(k=>!F.has(frameOf(p,k[0])))).filter(k=>!dest.has(frameOf(p,k[0])));let out=[...rest,...moved].sort((a,b)=>a[0]-b[0]);return out.filter((k,i)=>i===out.length-1||frameOf(p,k[0])!==frameOf(p,out[i+1][0]))},layer);
  let mx=Math.max(0,...sceneKeyTimes(p));if(mx>p.duration)p.duration=Math.min(600,Math.ceil(mx));return n}
 // Stretch keys in [t1,t2] by factor around t1; later keys ripple so the rest keeps its timing.
-export function scaleRange(p,t1,t2,factor){if(!(factor>0))throw Error('Hệ số phải > 0');let f1=frameOf(p,t1),f2=frameOf(p,t2),shift=Math.round((f2-f1)*(factor-1));
+export function scaleRange(p,t1,t2,factor,{layer}={}){if(!(factor>0))throw Error('Hệ số phải > 0');let f1=frameOf(p,t1),f2=frameOf(p,t2),shift=Math.round((f2-f1)*(factor-1));
  let map=f=>f<f1?f:f<=f2?f1+Math.round((f-f1)*factor):f+shift;
- eachKeyList(p,keys=>{let out=keys.map(k=>{let c=k.slice();c[0]=map(frameOf(p,k[0]))/p.fps;return c});return out.filter((k,i)=>i===out.length-1||frameOf(p,k[0])!==frameOf(p,out[i+1][0]))});
- for(let n of p.notes||[]){n.t=map(frameOf(p,n.t))/p.fps;if(n.until!==undefined)n.until=map(frameOf(p,n.until))/p.fps}
+ eachKeyList(p,keys=>{let out=keys.map(k=>{let c=k.slice();c[0]=map(frameOf(p,k[0]))/p.fps;return c});return out.filter((k,i)=>i===out.length-1||frameOf(p,k[0])!==frameOf(p,out[i+1][0]))},layer);
+ if(layer!=='camera')for(let n of p.notes||[]){n.t=map(frameOf(p,n.t))/p.fps;if(n.until!==undefined)n.until=map(frameOf(p,n.until))/p.fps}
  let mx=Math.max(0,...sceneKeyTimes(p));if(mx>p.duration)p.duration=Math.min(600,Math.ceil(mx));return {shift:shift/p.fps}}
-export function deleteFrames(p,frames){let F=new Set(frames);eachKeyList(p,keys=>keys.filter(k=>!F.has(frameOf(p,k[0]))));p.tracks=p.tracks.filter(t=>t.keys.length)}
+export function deleteFrames(p,frames,{layer}={}){let F=new Set(frames);eachKeyList(p,keys=>keys.filter(k=>!F.has(frameOf(p,k[0]))),layer);p.tracks=p.tracks.filter(t=>t.keys.length)}
 
 // ---------------------------------------------------------------- notes & camera helpers
 const PROP_COLORS=['#64748b','#82916e','#776b58','#8b6f5a','#5f7d8c','#7a6a8f'];
@@ -266,8 +268,8 @@ export function runCommands(input,commands){let p=input?migrate(input):newProjec
   case 'note':addNote(p,{...c,t:at(c)});break;
   case 'mirror':t=at(c);mirrorPose(p,c.actor,t,{ease:c.ease});break;
   case 'saveMotion':extractClip(p,c.actor,c.from,c.to,{name:c.name,label:c.label});break;
-  case 'retime':r=scaleRange(p,c.from,c.to,c.factor);break;
-  case 'moveKeys':{let fr=sceneKeyTimes(p).filter(k=>k>=c.from-1e-9&&k<=c.to+1e-9).map(k=>frameOf(p,k));r=moveKeys(p,fr,c.by,{copy:!!c.copy});break}
+  case 'retime':r=scaleRange(p,c.from,c.to,c.factor,{layer:c.layer});break;
+  case 'moveKeys':{let fr=(c.layer==='camera'?(p.cameraKeys||[]).map(k=>k[0]):c.layer==='motion'?motionKeyTimes(p):sceneKeyTimes(p)).filter(k=>k>=c.from-1e-9&&k<=c.to+1e-9).map(k=>frameOf(p,k));r=moveKeys(p,fr,c.by,{copy:!!c.copy,layer:c.layer});break}
   case 'optimize':p=optimize(p).project;break;
   case 'face':t=at(c);r=faceTarget(p,c.actor,c.target,t,c);ends[c.actor]=r.end;break;
   case 'reach':t=at(c);r=reach(p,c.actor,c.limb,c.target,t,c);if(!r.reached&&c.strict)throw Error(`không với tới (thiếu ${r.error}m)`);break;

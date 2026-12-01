@@ -99,10 +99,10 @@ textarea{font:inherit;color:var(--text);background:var(--panel3);border:1px soli
 #notes{position:relative;height:30px;margin:8px 2px 2px}
 #notes.empty{height:2px;margin-top:6px}
 .note{position:absolute;height:13px;min-width:6px;max-width:40%;padding:0 4px;font-size:11px;line-height:13px;background:#285f50;border-left:2px solid #84ed83;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;border-radius:2px}
-#rail{position:relative;height:28px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;cursor:crosshair}
+#rail{position:relative;height:48px;background-image:linear-gradient(transparent calc(50% - .5px),var(--line) calc(50% - .5px),var(--line) calc(50% + .5px),transparent calc(50% + .5px));background:var(--panel2);border:1px solid var(--line);border-radius:6px;cursor:crosshair}
 #dots{position:absolute;inset:0}
 .dot{position:absolute;top:8px;width:10px;height:10px;padding:0;margin:0;transform:translateX(-50%) rotate(45deg);background:var(--key);border:0;border-radius:1px;cursor:grab}
-.dot.own{width:11px;height:11px;top:7px}
+.dot.own{width:11px;height:11px;top:7px}.dot.cam{top:31px;background:#4cb3ff}.dot.cam:hover{background:#4cb3ff;outline-color:#bfe4ff}.raillegend{display:flex;align-items:center;gap:6px;margin:6px 2px 4px}.raillegend .arrow{color:var(--muted);font-size:12px}.raillegend .step{height:24px;padding:0 10px;font-size:12px;opacity:.6}.raillegend .step.on{opacity:1;font-weight:600}.raillegend .step.m.on{background:#8b2532;border-color:var(--key)}.raillegend .step.c.on{background:#1d4f78;border-color:#4cb3ff}body.shotview .dot.motion,body:not(.shotview) .dot.cam{opacity:.4}#rail #ticks b{bottom:auto;top:19px}.keybtn.cam{background:#1d4f78;border-color:#4cb3ff}
 .dot:hover{outline:2px solid #ffe4a8;background:var(--key)}
 .dot.active{outline:2px solid #fff;outline-offset:2px}
 .dot.sel{outline:2px solid var(--sel);outline-offset:2px}
@@ -265,10 +265,12 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     <button id="copyPose" title="Sao chép toàn cảnh tại mốc này (C)">Sao chép</button>
     <button id="pastePose" disabled title="Dán và lưu toàn cảnh (V)">Dán</button>
     <button id="delKey" title="Xoá keyframe tại mốc này (Delete)">Xoá key</button>
-    <button id="allKey" class="keybtn" title="Lưu keyframe toàn cảnh (K)">◆ Lưu key</button>
+    <button id="allKey" class="keybtn" title="Lưu key chuyển động: nhân vật + vật thể/bối cảnh. Không đụng tới camera. (K lưu phần vừa chỉnh)">◆ Key chuyển động</button>
+    <button id="camKey" class="keybtn cam" title="Lưu key camera quay: góc máy, khoảng cách, tiêu cự. Không đụng tới nhân vật. (K lưu phần vừa chỉnh)">🎥 Key camera</button>
    </div>
    <div id="notes" aria-label="Ghi chú ý đồ chuyển động"></div>
-   <div id="rail" title="Kéo trên thanh để chọn vùng · kéo dấu đỏ để dời · Alt+kéo để sao chép · chuột phải để xoá"><div id="ticks"></div><div id="railSel"></div><div id="dots"></div><div id="cursor"></div></div>
+   <div class="raillegend"><button id="stepMotion" class="step m" title="Bước 1: tạo chuyển động nhân vật và bối cảnh · key nằm ở hàng trên (đỏ)">① Chuyển động nhân vật</button><span class="arrow">→</span><button id="stepCam" class="step c" title="Bước 2: dựng góc quay và chuyển động camera · nhìn qua camera quay · key nằm ở hàng dưới (xanh) · phím 0">② Góc quay &amp; camera</button></div>
+   <div id="rail" title="Hàng trên: key chuyển động (nhân vật + vật thể) · hàng dưới: key camera · kéo trên một hàng để chọn vùng của hàng đó · kéo dấu để dời · Alt+kéo để sao chép · chuột phải để xoá"><div id="ticks"></div><div id="railSel"></div><div id="dots"></div><div id="cursor"></div></div>
    <input id="time" type="range" min="0" max="10" step=".0333" aria-label="Thanh thời gian">
    <div class="rangebar" id="timelineTools">
     <span id="selInfo"></span>
@@ -565,5 +567,5 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </dialog>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-<script type="module" src="./engine.js?v=0.25.6"></script>
+<script type="module" src="./engine.js?v=0.26.0"></script>
 </html>
