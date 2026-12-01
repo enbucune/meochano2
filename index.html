@@ -49,6 +49,8 @@ label.button:hover{border-color:var(--line2);background:#29394f}
 .stage{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0}
 .viewport{position:relative;min-height:0;background:#0a1017;overflow:hidden}
 #view{position:absolute;inset:0}
+body.shotview #view::after{content:'';position:absolute;inset:0;border:2px solid #e5484d;pointer-events:none;z-index:5}
+body.shotview #view::before{content:'🎥 CAMERA QUAY · 0 để thoát';position:absolute;left:50%;top:8px;transform:translateX(-50%);background:#e5484d;color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px;pointer-events:none;z-index:6}
 canvas{display:block;touch-action:none}
 .toolbar{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none;align-items:flex-start}
 .seg{display:flex;gap:2px;padding:3px;background:rgba(20,29,40,.92);border:1px solid var(--line);border-radius:8px;pointer-events:auto;backdrop-filter:blur(4px)}
@@ -234,6 +236,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
      <button data-cam="pan">Kéo<kbd>6</kbd></button>
      <button data-cam="fly">Bay<kbd>7</kbd></button>
      <button id="homeCamera" title="Góc nhìn mặc định (H)">⌂</button>
+     <button id="shotViewBtn" title="Nhìn qua camera quay để setup góc máy (0). Tắt: camera xem riêng, xoay thoải mái, phát/tua không bị kéo về, không ghi keyframe">🎥 Camera quay<kbd>0</kbd></button>
     </div>
     <div class="seg"><button id="refBtn" title="Video / ảnh tham chiếu (B) · kéo thả file vào khung 3D">🎞 Tham chiếu<kbd>B</kbd></button></div>
     <div class="seg"><button id="addObj" title="Thêm vật thể mới tại điểm camera đang nhìn">＋ Vật thể</button></div>
@@ -502,6 +505,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   <div class="sc"><span>IK kéo cổ tay, cổ chân, khuỷu, gối</span><span><kbd>8</kbd></span></div>
   <div class="sc"><span>Trục xoay / di chuyển</span><span><kbd>X</kbd> <kbd>Y</kbd> <kbd>Z</kbd></span></div>
   <div class="sc"><span>Camera: xoay quanh / kéo / bay</span><span><kbd>5</kbd> <kbd>6</kbd> <kbd>7</kbd></span></div>
+  <div class="sc"><span>Bật / tắt nhìn qua camera quay (setup góc máy)</span><span><kbd>0</kbd></span></div>
   <h4>Chọn</h4>
   <div class="sc"><span>Đổi nhân vật</span><span><kbd>Tab</kbd> <kbd>Shift+Tab</kbd></span></div>
   <div class="sc"><span>Khớp cha / khớp con</span><span><kbd>[</kbd> <kbd>]</kbd></span></div>
@@ -534,5 +538,5 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </dialog>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-<script type="module" src="./engine.js?v=0.25.0"></script>
+<script type="module" src="./engine.js?v=0.25.1"></script>
 </html>
