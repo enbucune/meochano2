@@ -961,7 +961,7 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
 // ---- Đoạn giữa 2 keyframe: chỉnh độ mượt (đường cong nhanh / chậm) và thời lượng ----
 // Ease của một đoạn nằm ở key đích (key tại t1) của từng track, nên đổi đoạn = đổi ease của các key tại t1.
 {
- const EASE_UI=[['smooth','Mượt'],['linear','Đều'],['easeIn','Tăng tốc'],['easeOut','Giảm tốc'],['easeInOut','Chậm–nhanh–chậm'],['strike','Lực đánh'],['overshoot','Nảy quá đà'],['hold','Giữ / cắt']];
+ const EASE_UI=[['smooth','Mượt'],['linear','Đều'],['easeIn','Tăng tốc'],['easeOut','Giảm tốc'],['easeInOut','Chậm–nhanh–chậm'],['strike','Lực đánh'],['overshoot','Nảy quá đà'],['hold','Giữ / cắt'],['cubic-bezier(0.9,0,0.9,0.15)','Khựng rồi lao'],['cubic-bezier(0.05,0.8,0.1,1)','Lao rồi khựng']];
  const BEZ_OF={smooth:[.4,0,.6,1],linear:[.33,.33,.67,.67],easeIn:[.55,0,.9,.35],easeOut:[.1,.65,.45,1],easeInOut:[.65,0,.35,1],strike:[.6,0,.95,.55],overshoot:[.34,1.56,.64,1],hold:[1,0,1,0]};
  const cv=$('segCurve'),ctx=cv.getContext('2d'),W=cv.width,H=cv.height,YMIN=-.35,YMAX=1.35,PAD=10;
  const px=x=>PAD+x*(W-2*PAD),py=y=>H-PAD-(y-YMIN)/(YMAX-YMIN)*(H-2*PAD),ux=X=>(X-PAD)/(W-2*PAD),uy=Y=>YMIN+(H-PAD-Y)/(H-2*PAD)*(YMAX-YMIN);

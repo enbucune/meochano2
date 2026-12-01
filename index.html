@@ -342,7 +342,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     <div class="card"><h4>Keyframe mới</h4>
      <div class="stack">
       <label class="field">Nội suy
-       <select id="ease"><option value="smooth">Mượt</option><option value="linear">Đều (Linear)</option><option value="easeIn">Ease In · tăng tốc</option><option value="easeOut">Ease Out · giảm tốc</option><option value="easeInOut">Ease In-Out</option><option value="strike">Lực đánh · bung mạnh cuối</option><option value="overshoot">Nảy quá đà</option><option value="hold">Giữ / cắt</option><option value="bezier">Bezier tuỳ chỉnh…</option></select>
+       <select id="ease"><option value="smooth">Mượt</option><option value="linear">Đều (Linear)</option><option value="easeIn">Ease In · tăng tốc</option><option value="easeOut">Ease Out · giảm tốc</option><option value="easeInOut">Ease In-Out</option><option value="strike">Lực đánh · bung mạnh cuối</option><option value="overshoot">Nảy quá đà</option><option value="hold">Giữ / cắt</option><option value="cubic-bezier(0.9,0,0.9,0.15)">Khựng rồi lao</option><option value="cubic-bezier(0.05,0.8,0.1,1)">Lao rồi khựng</option><option value="bezier">Bezier tuỳ chỉnh…</option></select>
       </label>
       <input id="bezier" value="0.25,0.1,0.25,1" style="display:none" aria-label="cubic-bezier x1,y1,x2,y2">
      </div>
@@ -565,5 +565,5 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </dialog>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-<script type="module" src="./engine.js?v=0.25.5"></script>
+<script type="module" src="./engine.js?v=0.25.6"></script>
 </html>
