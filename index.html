@@ -143,6 +143,7 @@ textarea{font:inherit;color:var(--text);background:var(--panel3);border:1px soli
 .slrow .lim{grid-column:2/4;display:flex;justify-content:space-between;font-size:10px;margin-top:-4px;opacity:.7}
 .slrow.wide{grid-template-columns:64px 1fr 64px}
 .field input.fsl{width:100%;margin:2px 0 0;accent-color:var(--accent)}
+.lensbar{display:flex;gap:3px;margin-top:4px}.lensbar button{flex:1;padding:3px 0;font-size:11px;min-width:0}.lensbar button.on{background:var(--accent);color:#000}
 .fine{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--muted)}
 .fine select{width:auto}
 #inspector .inspTitle{grid-column:1/-1;font-size:12px;color:var(--muted);margin-top:2px}
@@ -311,7 +312,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     </div>
     <div class="card" id="camCard"><h4>Camera <span class="tag" id="camTag">đang xem</span></h4>
      <div class="stack"><div id="camInsp"></div>
-      <p class="hint">Kéo thanh hoặc gõ số. Bấm vào thanh rồi dùng phím ← → để nhích từng bước nhỏ (Shift: ×10). Thả tay là tự lưu keyframe camera.</p>
+      <p class="hint">Kéo thanh hoặc gõ số. Bấm vào thanh rồi dùng phím ← → để nhích từng bước nhỏ (Shift: ×10). Thả tay là tự lưu keyframe camera. Tiêu cự: số nhỏ = góc rộng, số lớn = zoom xa (tele).</p>
      </div>
     </div>
     <div class="card"><h4>Keyframe mới</h4>
@@ -533,5 +534,5 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </dialog>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-<script type="module" src="./engine.js?v=0.24.8"></script>
+<script type="module" src="./engine.js?v=0.25.0"></script>
 </html>

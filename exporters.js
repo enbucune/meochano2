@@ -1,6 +1,6 @@
 // AI Motion Studio — exporters: BVH, glTF (.glb), OpenPose keypoints, Google Flow pack, ZIP. Pure JS (browser + Node).
-import {APP_VERSION,RIG,OFFSET,Q,V,fk,evalPose,sample,cameraChannel,DEFAULT_CAMERA,propTransform,propLowest,attachAt,objectName,ANKLE_HEIGHT} from './core.js?v=0.23';
-import {camWords,propHolds} from './library.js?v=0.23';
+import {APP_VERSION,RIG,OFFSET,Q,V,fk,evalPose,sample,cameraChannel,DEFAULT_CAMERA,cameraLens,lensToFov,propTransform,propLowest,attachAt,objectName,ANKLE_HEIGHT} from './core.js?v=0.25';
+import {camWords,propHolds} from './library.js?v=0.25';
 const R=Math.PI/180,num=v=>{let s=(+v).toFixed(5);s=s.replace(/0+$/,'').replace(/\.$/,'');return s==='-0'?'0':s};
 const CHILDREN=(()=>{let m={};for(let [n,par] of RIG)(m[par||'']||(m[par||'']=[])).push(n);return m})();
 const REST=(()=>{let pos={};for(let [n,par,off] of RIG)pos[n]=V.add(par?pos[par]:[0,0,0],off);return pos})();
@@ -17,7 +17,7 @@ export function makeBVH(p,actor,{fps=p.fps,t0=0,t1=p.duration}={}){needActor(p,a
  return L.join('\n')+'\n'}
 
 // ------------------------------------------------------------------ camera (same maths as the editor)
-export function cameraAt(p,t){let k=p.cameraKeys||[],s=[1,2,3,5,6,7].map((i,j)=>k.length?sample(cameraChannel(k,i),t):DEFAULT_CAMERA[j]),a=s[0]*R,e=s[1]*R,back=[Math.sin(a)*Math.cos(e),Math.sin(e),Math.cos(a)*Math.cos(e)],right=[Math.cos(a),0,-Math.sin(a)],up=[-Math.sin(a)*Math.sin(e),Math.cos(e),-Math.cos(a)*Math.sin(e)],target=s.slice(3),pos=target.map((v,i)=>v+back[i]*s[2]);return {state:s,pos,target,back,right,up,fov:42,near:.05,far:100}}
+export function cameraAt(p,t){let k=p.cameraKeys||[],s=[1,2,3,5,6,7].map((i,j)=>k.length?sample(cameraChannel(k,i),t):DEFAULT_CAMERA[j]),a=s[0]*R,e=s[1]*R,back=[Math.sin(a)*Math.cos(e),Math.sin(e),Math.cos(a)*Math.cos(e)],right=[Math.cos(a),0,-Math.sin(a)],up=[-Math.sin(a)*Math.sin(e),Math.cos(e),-Math.cos(a)*Math.sin(e)],target=s.slice(3),pos=target.map((v,i)=>v+back[i]*s[2]);let lens=cameraLens(k,t);return {state:s,pos,target,back,right,up,lens,fov:lensToFov(lens),near:.05,far:100}}
 function quatFromBasis(x,y,z){let [m00,m10,m20]=x,[m01,m11,m21]=y,[m02,m12,m22]=z,tr=m00+m11+m22,q;if(tr>0){let s=.5/Math.sqrt(tr+1);q=[(m21-m12)*s,(m02-m20)*s,(m10-m01)*s,.25/s]}else if(m00>m11&&m00>m22){let s=2*Math.sqrt(1+m00-m11-m22);q=[.25*s,(m01+m10)/s,(m02+m20)/s,(m21-m12)/s]}else if(m11>m22){let s=2*Math.sqrt(1+m11-m00-m22);q=[(m01+m10)/s,.25*s,(m12+m21)/s,(m02-m20)/s]}else{let s=2*Math.sqrt(1+m22-m00-m11);q=[(m02+m20)/s,(m12+m21)/s,.25*s,(m10-m01)/s]}let l=Math.hypot(...q);return q.map(v=>v/l)}
 
 // ------------------------------------------------------------------ glTF binary (.glb): skinned mannequins + props + camera + one animation
@@ -63,7 +63,7 @@ export function makeGLB(p,{fps=p.fps,t0=0,t1=p.duration,aspect=16/9}={}){
   let F=ts.length,tr=new Float32Array(F*3),rq=new Float32Array(F*4),sc=new Float32Array(F*3);ts.forEach((t,f)=>{let x=propTransform(p,i,t);tr.set(x.pos,f*3);rq.set(x.q,f*4);sc.set(x.size,f*3)});animate(ni,'translation',tr);animate(ni,'rotation',rq);animate(ni,'scale',sc);
   for(let path of ['rotation','scale'])if(isIdent(path,g.nodes[ni][path])&&!g.animations[0].channels.some(ch=>ch.target.node===ni&&ch.target.path===path))delete g.nodes[ni][path]});
  // camera (glTF cameras look down local −Z: columns = right, up, back)
- g.cameras.push({name:'Camera',type:'perspective',perspective:{yfov:42*R,znear:.05,zfar:100,aspectRatio:aspect}});let cn=node({name:'Camera',camera:0});g.scenes[0].nodes.push(cn);
+ g.cameras.push({name:'Camera',type:'perspective',perspective:{yfov:cameraAt(p,ts[0]??0).fov*R,znear:.05,zfar:100,aspectRatio:aspect},extras:{lensMM:ts.map(t=>+cameraAt(p,t).lens.toFixed(2)),note:'glTF không hoạt hình được yfov; lensMM là tiêu cự (mm, khung 35mm) theo từng frame'}});let cn=node({name:'Camera',camera:0});g.scenes[0].nodes.push(cn);
  {let F=ts.length,tr=new Float32Array(F*3),rq=new Float32Array(F*4);ts.forEach((t,f)=>{let c=cameraAt(p,t);tr.set(c.pos,f*3);rq.set(quatFromBasis(c.right,c.up,c.back),f*4)});animate(cn,'translation',tr);animate(cn,'rotation',rq)}
  if(!g.animations[0].channels.length)g.animations=[];
  for(let k of ['skins','cameras','materials'])if(!g[k].length)delete g[k];

@@ -1,6 +1,6 @@
 // AI Motion Studio library: poses, motion clips, timeline ops, notes, prompt, agent API.
 // Pure data functions on the project JSON. Used by the UI (engine.js), the CLI and AI agents alike.
-import {SEG,segDist,attachAt,propTransform,propLowest,isAttachTrack,objectName,characterName,ANKLE_HEIGHT as ANK,evalPose,solveTwoBone,solveHinge,jointLimit,cameraChannel,checkMotion,limbHit,Q as QT,APP_VERSION,SCHEMA_VERSION,JOINTS,BODY_JOINTS,HAND_PRESETS,presetAngles,fingerJoints,isPresetTrack,isContactTrack,sample,migrate,validate,optimize,fullReport,stringifyProject,evalLocal,fk,lowestPoint,contactAt,DEFAULT_CAMERA} from './core.js?v=0.23';
+import {SEG,segDist,attachAt,propTransform,propLowest,isAttachTrack,objectName,characterName,ANKLE_HEIGHT as ANK,evalPose,solveTwoBone,solveHinge,jointLimit,cameraChannel,cameraLens,checkMotion,limbHit,Q as QT,APP_VERSION,SCHEMA_VERSION,JOINTS,BODY_JOINTS,HAND_PRESETS,presetAngles,fingerJoints,isPresetTrack,isContactTrack,sample,migrate,validate,optimize,fullReport,stringifyProject,evalLocal,fk,lowestPoint,contactAt,DEFAULT_CAMERA} from './core.js?v=0.25';
 
 const R=Math.PI/180;
 const snap=(p,t)=>Math.round(t*p.fps)/p.fps;
@@ -298,7 +298,7 @@ export function bakeProject(input,{tolDeg=.1,tolPos=.0005}={}){let p=migrate(inp
  (p.objects||[]).forEach((o,i)=>{let mine=p.tracks.filter(tr=>tr.actor==='@object:'+i);if(!mine.some(isAttachTrack)){for(let tr of mine)tracks.push(clone(tr));return}
   let tfs=[];for(let f=0;f<=F;f++)tfs.push(propTransform(p,i,f/fps));let add=(axis,vals,tol)=>{let idx=vals.every(v=>Math.abs(v-vals[0])<tol)?[0]:rdp([vals],[tol]);tracks.push({actor:'@object:'+i,joint:'$root',axis,keys:idx.map((j,k)=>k?[T(j),+vals[j].toFixed(4),'linear']:[T(j),+vals[j].toFixed(4)])})};
   for(let k=0;k<3;k++){add('p'+'xyz'[k],tfs.map(x=>x.pos[k]),tolPos);add('r'+'xyz'[k],unwrap(tfs.map(x=>x.rotDeg[k])),tolDeg)}for(let tr of mine)if(/^s[xyz]$/.test(tr.axis))tracks.push(clone(tr))});
- let cams=p.cameraKeys?.length?[1,2,3,5,6,7].map(i=>{let ch=cameraChannel(p.cameraKeys,i),a=[];for(let f=0;f<=F;f++)a.push(sample(ch,f/fps));return a}):null,cameraKeys=cams?rdp(cams,[tolDeg,tolDeg,.002,.002,.002,.002]).map(i=>[T(i),...[0,1,2].map(c=>+cams[c][i].toFixed(4)),'linear',...[3,4,5].map(c=>+cams[c][i].toFixed(4))]):[];
+ let cams=p.cameraKeys?.length?[1,2,3,5,6,7].map(i=>{let ch=cameraChannel(p.cameraKeys,i),a=[];for(let f=0;f<=F;f++)a.push(sample(ch,f/fps));return a}):null,cameraKeys=cams?rdp(cams,[tolDeg,tolDeg,.002,.002,.002,.002]).map(i=>[T(i),...[0,1,2].map(c=>+cams[c][i].toFixed(4)),'linear',...[3,4,5].map(c=>+cams[c][i].toFixed(4))]):[];if(p.cameraKeys?.some(k=>Number.isFinite(k[8])))cameraKeys=cameraKeys.map(k=>[...k,+cameraLens(p.cameraKeys,k[0]).toFixed(2)]);
  let out={version:'0.3',fps,duration:p.duration,characters:p.characters.map(c=>({id:c.id,...(c.name?{name:c.name}:{}),...(c.desc?{desc:c.desc}:{}),position:c.position,yaw:c.yaw||0,...(c.color?{color:c.color}:{})})),objects:(p.objects||[]).map(o=>clone(o)),tracks,cameraKeys};
  // verify through the plain (contact-free) evaluator
  let maxErr=0;for(let f=0;f<=F;f++)for(let c of p.characters){let a=fk(evalLocal(out,c.id,f/fps)).pos,b=fk(poses[c.id][f]).pos;for(let j in a)maxErr=Math.max(maxErr,Math.hypot(a[j][0]-b[j][0],a[j][1]-b[j][1],a[j][2]-b[j][2]))}

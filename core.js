@@ -6,7 +6,12 @@ export const EASES=['smooth','linear','easeIn','easeOut','easeInOut','hold','str
 const BEZ=/^cubic-bezier\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)$/,bezCache=new Map();
 export function bezierEase(str){if(bezCache.has(str))return bezCache.get(str);let m=BEZ.exec(str),f=null;if(m){let [x1,y1,x2,y2]=m.slice(1).map(Number);if(x1>=0&&x1<=1&&x2>=0&&x2<=1){let c=(a,b,s)=>3*a*s*(1-s)*(1-s)+3*b*s*s*(1-s)+s*s*s;f=u=>{if(u<=0)return 0;if(u>=1)return 1;let s=u;for(let i=0;i<8;i++){let x=c(x1,x2,s)-u,d=3*(1-s)*(1-s)*x1+6*(1-s)*s*(x2-x1)+3*s*s*(1-x2);if(Math.abs(x)<1e-7||Math.abs(d)<1e-6)break;s-=x/d}if(!(s>=0&&s<=1)||Math.abs(c(x1,x2,s)-u)>1e-6){let lo=0,hi=1;for(let i=0;i<40;i++){s=(lo+hi)/2;if(c(x1,x2,s)<u)lo=s;else hi=s}}return c(y1,y2,s)}}}bezCache.set(str,f);return f}
 export const isEase=e=>e==null||EASES.includes(e)||(typeof e==='string'&&!!bezierEase(e));
-export const DEFAULT_CAMERA=[0,15,5,0,1,0]; // [azimuth°, elevation°, distance, targetX, targetY, targetZ]
+export const DEFAULT_CAMERA=[0,15,5,0,1,0];
+// Tiêu cự camera (mm, khung 35mm: cao 24mm) lưu ở cameraKeys[i][8]; thiếu thì = 31.26mm ≈ góc dọc 42° như cũ.
+export const DEFAULT_LENS=31.26;
+export function lensToFov(mm){return 2*Math.atan(12/(mm>0?mm:DEFAULT_LENS))*180/Math.PI}
+export function cameraLens(keys,t){return keys?.length?sample(keys.map(v=>[v[0],Number.isFinite(v[8])?v[8]:DEFAULT_LENS,v[4]]),t):DEFAULT_LENS}
+// DEFAULT_CAMERA: [azimuth°, elevation°, distance, targetX, targetY, targetZ]
 
 // ---------- Skeleton (must mirror actor() in engine.js) ----------
 export const JOINTS=(()=>{let n=['hips','spine','chest','neck','head'];for(let s of ['L','R']){n.push(s+'_clavicle',s+'_shoulder',s+'_elbow',s+'_forearm',s+'_wrist');for(let f=0;f<5;f++)for(let b=0;b<3;b++)n.push(`${s}_finger${f}_${b}`);n.push(s+'_hip',s+'_knee',s+'_ankle');for(let f=0;f<5;f++)for(let b=0;b<2;b++)n.push(`${s}_toe${f}_${b}`)}return n})();

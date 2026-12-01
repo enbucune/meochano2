@@ -12,9 +12,9 @@
 //   node ams-cli.mjs bvh <in.json> <actor> <out.bvh> → BVH motion capture of one character
 //   node ams-cli.mjs flow <in.json> [seconds]        → Google Flow prompts (text-only, per segment)
 import fs from 'fs';import path from 'path';
-import {migrate,validate,optimize,stringifyProject,fullReport} from './core.js?v=0.23';
-import {runCommands,makePrompt,catalog,inspect,bakeProject,makeAiBrief,stringifyBrief} from './library.js?v=0.23';
-import {makeGLB,makeBVH,makeFlowPack} from './exporters.js?v=0.23';
+import {migrate,validate,optimize,stringifyProject,fullReport} from './core.js?v=0.25';
+import {runCommands,makePrompt,catalog,inspect,bakeProject,makeAiBrief,stringifyBrief} from './library.js?v=0.25';
+import {makeGLB,makeBVH,makeFlowPack} from './exporters.js?v=0.25';
 const [cmd,a,b]=process.argv.slice(2),read=f=>JSON.parse(fs.readFileSync(f,'utf8'));
 const usage=()=>{console.log(fs.readFileSync(new URL(import.meta.url),'utf8').split('\n').slice(1,13).join('\n').replace(/^\/\/ ?/gm,''));process.exit(2)};
 switch(cmd){
