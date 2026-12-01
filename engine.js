@@ -1,6 +1,6 @@
 import * as T from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import {TransformControls} from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/TransformControls.js';
-import {APP_VERSION,HAND_PRESETS,presetAngles,presetChannels,isPresetTrack,fingerJoints,sample,migrate,validate,optimize,stringifyProject,actorTracks,footLock,fullReport,RIG,objectName,attachAt,fk,evalPose,V,propTransform,jointLimit,cameraLens,lensToFov,DEFAULT_LENS} from './core.js?v=0.25';
+import {APP_VERSION,HAND_PRESETS,presetAngles,presetChannels,isPresetTrack,fingerJoints,sample,migrate,validate,optimize,stringifyProject,actorTracks,footLock,fullReport,RIG,objectName,easeValue,attachAt,fk,evalPose,V,propTransform,jointLimit,cameraLens,lensToFov,DEFAULT_LENS} from './core.js?v=0.25';
 import {makeBVH,makeGLB,makeFlowPack,zipStore,poseKeypoints,drawOpenPose,cameraAt,frameTimes} from './exporters.js?v=0.25';
 import {POSES,MOTIONS,listMotions,applyPose,mirrorPose,applyMotion,extractClip,moveKeys,scaleRange,deleteFrames,addNote,makePrompt,runCommands,catalog,inspect,bakeProject,addObject,removeObject,duplicateObject,makeAiBrief,stringifyBrief,grabObject,releaseObject,dropObject,snapToHand,propHolds,HOLD_JOINTS,newLibrary,normLibrary,libPut,mergeLibrary,capturePose,useLibMotion,PROP_SHAPES} from './library.js?v=0.25.1';
 const $=id=>document.getElementById(id), rad=Math.PI/180;
@@ -956,4 +956,48 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
   r.oninput=()=>{n.value=r.value;n.dispatchEvent(new Event('input',{bubbles:true}))};r.onchange=()=>{n.dispatchEvent(new Event('change',{bubbles:true}));r.blur()};
   n.addEventListener('input',()=>{if(n.value!=='')r.value=n.value});n.after(r)}
  renderInspector();
+}
+
+// ---- Đoạn giữa 2 keyframe: chỉnh độ mượt (đường cong nhanh / chậm) và thời lượng ----
+// Ease của một đoạn nằm ở key đích (key tại t1) của từng track, nên đổi đoạn = đổi ease của các key tại t1.
+{
+ const EASE_UI=[['smooth','Mượt'],['linear','Đều'],['easeIn','Tăng tốc'],['easeOut','Giảm tốc'],['easeInOut','Chậm–nhanh–chậm'],['strike','Lực đánh'],['overshoot','Nảy quá đà'],['hold','Giữ / cắt']];
+ const BEZ_OF={smooth:[.4,0,.6,1],linear:[.33,.33,.67,.67],easeIn:[.55,0,.9,.35],easeOut:[.1,.65,.45,1],easeInOut:[.65,0,.35,1],strike:[.6,0,.95,.55],overshoot:[.34,1.56,.64,1],hold:[1,0,1,0]};
+ const cv=$('segCurve'),ctx=cv.getContext('2d'),W=cv.width,H=cv.height,YMIN=-.35,YMAX=1.35,PAD=10;
+ const px=x=>PAD+x*(W-2*PAD),py=y=>H-PAD-(y-YMIN)/(YMAX-YMIN)*(H-2*PAD),ux=X=>(X-PAD)/(W-2*PAD),uy=Y=>YMIN+(H-PAD-Y)/(H-2*PAD)*(YMAX-YMIN);
+ let seg=null,segSig='',bez=null,dragH=-1,dragSnap=false;
+ function segment(){if(!project)return null;let ks=keyTimes(),f=frameOf(time);let i=ks.findIndex(k=>frameOf(k)>f);if(i<0)i=ks.length-1;if(i<1)return null;return {t0:ks[i-1],t1:ks[i]}}
+ function scopeTracks(){let sc=$('segScope').value;return project.tracks.filter(t=>t.axis!=='attach'&&t.axis!=='contact'&&(sc==='all'||sc===t.actor))}
+ function useCam(){let sc=$('segScope').value;return sc==='all'||sc==='@camera'}
+ function endKeys(){let out=[];if(!seg)return out;if($('segScope').value!=='@camera')for(let tr of scopeTracks()){let k=tr.keys.find(k=>atFrame(k[0],seg.t1));if(k)out.push({k,i:2})}if(useCam())for(let k of project.cameraKeys)if(atFrame(k[0],seg.t1))out.push({k,i:4});return out}
+ function currentEase(){let c=new Map();for(let {k,i} of endKeys()){let e=k[i]||'smooth';c.set(e,(c.get(e)||0)+1)}return [...c.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0]||null}
+ const easeName=e=>!e?'—':EASE_UI.find(x=>x[0]===e)?.[1]||(e.startsWith('cubic-bezier')?'Tuỳ chỉnh':e);
+ function setEase(e,{save=true}={}){let ks=endKeys();if(!ks.length){$('status').textContent='Đoạn này không có key nào ở mốc cuối trong phạm vi đã chọn';return false}for(let {k,i} of ks){if(i===4){while(k.length<5)k.push(0);k[4]=e}else k[2]=e}revision++;if(save){autoSave();$('status').textContent=`Đoạn ${seg.t0.toFixed(2)}→${seg.t1.toFixed(2)}s: ${easeName(e)} · ${ks.length} key · Ctrl+Z để hoàn tác`}invalidate();return true}
+ function drawCurve(e){ctx.clearRect(0,0,W,H);ctx.fillStyle='#0f1722';ctx.fillRect(0,0,W,H);ctx.strokeStyle='#2a3a4e';ctx.lineWidth=1;ctx.setLineDash([3,3]);for(let y of [0,1]){ctx.beginPath();ctx.moveTo(PAD,py(y));ctx.lineTo(W-PAD,py(y));ctx.stroke()}ctx.setLineDash([]);
+  ctx.fillStyle='#8da0b6';ctx.font='10px system-ui';ctx.fillText('nhanh',W-PAD-30,PAD+8);ctx.fillText('thời gian →',PAD+2,H-2);
+  if(!e)return;ctx.strokeStyle='#4cb3ff';ctx.lineWidth=2.5;ctx.beginPath();for(let s=0;s<=80;s++){let u=s/80,v=easeValue(u,e);s?ctx.lineTo(px(u),py(v)):ctx.moveTo(px(u),py(v))}ctx.stroke();
+  // chấm = vị trí của từng frame: chấm thưa là nhanh, chấm dày là chậm
+  let n=Math.max(2,Math.round((seg.t1-seg.t0)*project.fps));ctx.fillStyle='#ffe06b';for(let s=0;s<=n;s++){let u=s/n;ctx.beginPath();ctx.arc(px(u),py(easeValue(u,e)),1.8,0,7);ctx.fill()}
+  bez=e.startsWith('cubic-bezier')?e.slice(13,-1).split(',').map(Number):(BEZ_OF[e]||BEZ_OF.smooth).slice();
+  ctx.strokeStyle='#ff4d5e';ctx.lineWidth=1;for(let [ax,ay,hx,hy] of [[0,0,bez[0],bez[1]],[1,1,bez[2],bez[3]]]){ctx.beginPath();ctx.moveTo(px(ax),py(ay));ctx.lineTo(px(hx),py(hy));ctx.stroke();ctx.fillStyle='#ff4d5e';ctx.beginPath();ctx.arc(px(hx),py(hy),5,0,7);ctx.fill()}}
+ function sync(force){let s=segment(),sc=$('segScope').value,sig=[s?.t0,s?.t1,revision,sc].join('|');if(!force&&sig===segSig)return;segSig=sig;seg=s;
+  let card=$('segCard');for(let b of card.querySelectorAll('button,input'))b.disabled=!s||recording;
+  if(!s){$('segInfo').textContent='Cần ít nhất 2 keyframe.';drawCurve(null);return}
+  let e=currentEase();$('segInfo').textContent=`${s.t0.toFixed(2)}s → ${s.t1.toFixed(2)}s · ${(s.t1-s.t0).toFixed(2)}s · ${easeName(e)}${endKeys().length?'':' · không có key ở mốc cuối'}`;
+  if(document.activeElement!==$('segDur'))$('segDur').value=(s.t1-s.t0).toFixed(2);
+  for(let b of $('segEases').children)b.classList.toggle('on',b.dataset.e===e);drawCurve(e)}
+ function fillScope(){let sel=$('segScope'),v=sel.value,opts=[['all','Cả cảnh (mọi nhân vật, vật thể, camera)'],...actors.map(a=>[a.spec.id,'Chỉ nhân vật '+a.spec.id+(a.spec.name?' · '+a.spec.name:'')]),['@camera','Chỉ camera quay']];
+  if(sel.options.length===opts.length&&[...sel.options].every((o,i)=>o.value===opts[i][0]))return;sel.replaceChildren(...opts.map(([k,l])=>new Option(l,k)));sel.value=opts.some(o=>o[0]===v)?v:'all'}
+ for(let [e,l] of EASE_UI){let b=document.createElement('button');b.textContent=l;b.dataset.e=e;b.onclick=()=>{if(!seg)return;snapshot();if(!setEase(e))history.pop();sync(true);b.blur()};$('segEases').append(b)}
+ $('segScope').onchange=()=>{$('segScope').blur();sync(true)};
+ const hit=ev=>{let r=cv.getBoundingClientRect();return [(ev.clientX-r.left)*W/r.width,(ev.clientY-r.top)*H/r.height]};
+ cv.addEventListener('pointerdown',ev=>{if(!seg||!bez||recording)return;let [X,Y]=hit(ev),d0=Math.hypot(X-px(bez[0]),Y-py(bez[1])),d1=Math.hypot(X-px(bez[2]),Y-py(bez[3]));dragH=d0<=d1?0:1;if(Math.min(d0,d1)>40){dragH=-1;return}cv.setPointerCapture(ev.pointerId);dragSnap=false;ev.preventDefault()});
+ cv.addEventListener('pointermove',ev=>{if(dragH<0)return;let [X,Y]=hit(ev),x=Math.min(1,Math.max(0,ux(X))),y=Math.min(YMAX,Math.max(YMIN,uy(Y)));bez[dragH*2]=+x.toFixed(3);bez[dragH*2+1]=+y.toFixed(3);if(!dragSnap){snapshot();dragSnap=true}if(setEase(`cubic-bezier(${bez.join(',')})`,{save:false})){segSig='';sync(true);draw()}});
+ cv.addEventListener('pointerup',()=>{if(dragH<0)return;dragH=-1;if(dragSnap){autoSave();$('status').textContent=`Đoạn ${seg.t0.toFixed(2)}→${seg.t1.toFixed(2)}s: đường cong tuỳ chỉnh cubic-bezier(${bez.join(', ')}) · Ctrl+Z để hoàn tác`}});
+ function retime(newDur){if(!seg||!(newDur>0))return;let k=newDur/(seg.t1-seg.t0);if(Math.abs(k-1)<1e-3)return;let pf=frameOf(time)-frameOf(seg.t0),t0=seg.t0;snapshot();let r=scaleRange(project,seg.t0,seg.t1,k);afterEdit(`Đoạn dài ${newDur.toFixed(2)}s · các key phía sau dời ${r.shift>=0?'+':''}${r.shift.toFixed(2)}s`);seek(Math.min(project.duration,t0+Math.max(0,pf)*k/project.fps))}
+ $('segDur').addEventListener('change',()=>{let v=parseFloat($('segDur').value);if(v>0&&seg)retime(Math.max(1/project.fps,Math.round(v*project.fps)/project.fps));$('segDur').blur()});
+ $('segFaster').onclick=e=>{if(seg)retime(Math.max(1/project.fps,Math.round((seg.t1-seg.t0)*.8*project.fps)/project.fps));e.currentTarget.blur()};
+ $('segSlower').onclick=e=>{if(seg)retime(Math.round((seg.t1-seg.t0)*1.25*project.fps)/project.fps);e.currentTarget.blur()};
+ $('segPlay').onclick=e=>{if(!seg)return;selFrames=new Set([frameOf(seg.t0),frameOf(seg.t1)]);refreshMarkers();$('loopSel').checked=true;let t0=seg.t0;seek(t0);togglePlay();e.currentTarget.blur();$('status').textContent='Đang phát lặp đoạn này · Space để dừng · bỏ tích Lặp vùng để phát tiếp'};
+ const _draw=draw;draw=function(){_draw();if(!project)return;fillScope();if(!playing)sync()};
 }
