@@ -246,7 +246,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
    <div id="hoverTip" hidden></div>
    <p id="navHint">Kéo trái để xoay quanh điểm nhìn · kéo phải hoặc Shift + kéo để dịch · cuộn để zoom</p>
    <div hidden>
-    <select id="tool"><option value="camera">Camera</option><option value="rotate">Xoay khớp / vật thể</option><option value="move">Di chuyển nhân vật / vật thể</option><option value="scale">Co giãn vật thể</option><option value="ik">IK · kéo tay / chân</option></select>
+    <select id="tool"><option value="camera">Camera</option><option value="rotate">Xoay khớp / vật thể</option><option value="move">Di chuyển nhân vật / vật thể</option><option value="scale">Co giãn vật thể</option><option value="ik">IK · kéo tay, chân, thân, đầu</option></select>
     <select id="cameraMode"><option value="orbit">Xoay quanh điểm</option><option value="pan">Kéo ngang / dọc</option><option value="fly">Góc nhìn tự do</option></select>
     <select id="axis"><option value="x">Trục X</option><option value="y">Trục Y</option><option value="z">Trục Z</option></select>
    </div>
@@ -509,7 +509,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
  <div class="dlgbody">
   <h4>Công cụ</h4>
   <div class="sc"><span>Camera / Xoay / Di chuyển / Co giãn</span><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></span></div>
-  <div class="sc"><span>IK kéo cổ tay, cổ chân, khuỷu, gối</span><span><kbd>8</kbd></span></div>
+  <div class="sc"><span>IK kéo cổ tay, cổ chân, khuỷu, gối, hông (cả người), cột sống, cổ, đầu, vai</span><span><kbd>8</kbd></span></div>
   <div class="sc"><span>Trục xoay / di chuyển</span><span><kbd>X</kbd> <kbd>Y</kbd> <kbd>Z</kbd></span></div>
   <div class="sc"><span>Camera: xoay quanh / kéo / bay</span><span><kbd>5</kbd> <kbd>6</kbd> <kbd>7</kbd></span></div>
   <div class="sc"><span>Bật / tắt nhìn qua camera quay (setup góc máy)</span><span><kbd>0</kbd></span></div>
@@ -546,5 +546,5 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </dialog>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-<script type="module" src="./engine.js?v=0.25.2"></script>
+<script type="module" src="./engine.js?v=0.25.3"></script>
 </html>
