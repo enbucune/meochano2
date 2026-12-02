@@ -195,34 +195,76 @@ function alignBone(g,from,to){if(from.lengthSq()<1e-12||to.lengthSq()<1e-12)retu
 function solveIK(ik,target){let {upper,mid,end,one}=ik;let A=worldPos(upper),B=worldPos(mid),C=worldPos(end),u=target.clone().sub(A),distance=u.length();if(distance<1e-7)u.copy(ik.initialDirection);else u.divideScalar(distance);if(u.lengthSq()<1e-8)u.set(0,-1,0);if(one){alignBone(upper,B.sub(A),u);return}
  let l1=A.distanceTo(B),l2=B.distanceTo(C);if(l1<1e-6||l2<1e-6)return;let d=T.MathUtils.clamp(distance,Math.abs(l1-l2)+1e-5,l1+l2-1e-5),along=(l1*l1-l2*l2+d*d)/(2*d),height=Math.sqrt(Math.max(0,l1*l1-along*along)),pole=ik.bend.clone().addScaledVector(u,-ik.bend.dot(u));if(pole.lengthSq()<1e-8){pole.copy(B).sub(A);pole.addScaledVector(u,-pole.dot(u))}if(pole.lengthSq()<1e-8){pole.set(0,1,0).addScaledVector(u,-u.y);if(pole.lengthSq()<1e-8)pole.set(1,0,0)}pole.normalize();let desiredB=A.clone().addScaledVector(u,along).addScaledVector(pole,height),desiredC=A.clone().addScaledVector(u,d);
  alignBone(upper,B.clone().sub(A),desiredB.clone().sub(A));B=worldPos(mid);C=worldPos(end);alignBone(mid,C.sub(B),desiredC.sub(B));}
-const PIN_LIMBS=[['L_ankle','Chân T'],['R_ankle','Chân P'],['L_wrist','Tay T'],['R_wrist','Tay P']];
-function pinEndFor(name){let m=/^([LR])_(\w+)$/.exec(name||'');if(!m)return null;if(/^(hip|knee|ankle|toe)/.test(m[2]))return m[1]+'_ankle';if(/^(clavicle|shoulder|elbow|forearm|wrist|finger)/.test(m[2]))return m[1]+'_wrist';return null}
-function pinLabel(end){return PIN_LIMBS.find(l=>l[0]===end)?.[1]||end}
-function limbOf(a,end){let s=end[0],leg=end.endsWith('ankle'),j=a.joints;return {upper:j[s+'_'+(leg?'hip':'shoulder')],mid:j[s+'_'+(leg?'knee':'elbow')],end:j[end]}}
-function togglePin(actorId,end){if(!project||recording)return;let k=actorId+'|'+end;
- if(pins.has(k)){let p=pins.get(k);scene.remove(p.marker);p.marker.material.dispose();pins.delete(k);$('status').textContent='Đã mở khoá '+pinLabel(end)+' của '+actorId}
- else{let a=actors.find(a=>a.spec.id===actorId);if(!a||!a.joints[end])return;scene.updateMatrixWorld(true);let g=a.joints[end],marker=new T.Mesh(pinGeo,new T.MeshBasicMaterial({color:0xff3b5c,depthTest:false,transparent:true,opacity:.85}));marker.renderOrder=1000;marker.position.copy(worldPos(g));scene.add(marker);
-  pins.set(k,{actor:actorId,end,pos:worldPos(g),q:g.getWorldQuaternion(new T.Quaternion()),marker});$('status').textContent='📌 Đã khoá '+pinLabel(end)+' của '+actorId+' tại chỗ hiện tại · tua sang frame khác rồi kéo cả người, K để lưu'}
+// Khoá khớp: khớp nào cũng khoá được (vị trí + hướng trong không gian). Mỗi khớp khoá được giữ bằng cách xoay
+// các khớp cha nằm giữa nó và khớp khoá gần nhất phía trên (khớp khoá phía trên coi như cố định).
+const PIN_QUICK=[['L_wrist','Tay T'],['R_wrist','Tay P'],['L_ankle','Chân T'],['R_ankle','Chân P'],['L_elbow','Khuỷu T'],['R_elbow','Khuỷu P'],['L_knee','Gối T'],['R_knee','Gối P'],['head','Đầu'],['chest','Ngực'],['hips','Hông']];
+const PIN_ALL=['hips','spine','chest','neck','head',...['L','R'].flatMap(s=>['clavicle','shoulder','elbow','forearm','wrist','hip','knee','ankle'].map(b=>s+'_'+b))];
+function pinLabel(n){return PIN_QUICK.find(l=>l[0]===n)?.[1]||jointVN(n)}
+// các khớp được phép xoay để giữ khớp n đúng chỗ (từ gốc ra ngọn)
+function pinChain(n){let m=/^([LR])_(.+)$/.exec(n),s=m?.[1],b=m?m[2]:n,f;
+ if(b==='wrist')return [s+'_shoulder',s+'_elbow'];if(b==='ankle')return [s+'_hip',s+'_knee'];
+ if(b==='elbow')return [s+'_clavicle',s+'_shoulder'];if(b==='forearm')return [s+'_clavicle',s+'_shoulder',s+'_elbow'];if(b==='knee')return [s+'_hip'];if(b==='shoulder')return [s+'_clavicle'];
+ if(n==='head')return ['spine','chest','neck'];if(n==='neck')return ['spine','chest'];if(n==='chest')return ['spine'];
+ if((f=/^(finger|toe)(\d)_(\d)$/.exec(b))){let r=[];for(let k=0;k<+f[3];k++)r.push(`${s}_${f[1]}${f[2]}_${k}`);return r}
+ return []}
+function jointNameOf(a,g){for(let [n,j] of Object.entries(a.joints))if(j===g)return n;return null}
+// tên các khớp tổ tiên của n, dừng ở khớp khoá gần nhất (không gồm khớp khoá đó)
+function freeAncestors(a,n){let out=new Set();for(let g=a.joints[n]?.parent;g&&g!==a.root;g=g.parent){let k=jointNameOf(a,g);if(!k)break;if(pins.has(a.spec.id+'|'+k))break;out.add(k)}return out}
+function isUnder(a,n,top){for(let g=a.joints[n];g&&g!==a.root;g=g.parent)if(g===a.joints[top])return true;return false}
+function pinDepth(a,n){let d=0;for(let g=a.joints[n];g&&g!==a.root;g=g.parent)d++;return d}
+function addPin(a,n){let k=a.spec.id+'|'+n;if(pins.has(k)||!a.joints[n])return false;scene.updateMatrixWorld(true);let g=a.joints[n],r=/finger|toe/.test(n)?.4:1,marker=new T.Mesh(pinGeo,new T.MeshBasicMaterial({color:0xff3b5c,depthTest:false,transparent:true,opacity:.85}));marker.scale.setScalar(r);marker.renderOrder=1000;marker.position.copy(worldPos(g));scene.add(marker);
+ pins.set(k,{actor:a.spec.id,end:n,pos:worldPos(g),q:g.getWorldQuaternion(new T.Quaternion()),marker,solved:null});return true}
+function dropPin(k){let p=pins.get(k);if(!p)return;scene.remove(p.marker);p.marker.material.dispose();pins.delete(k)}
+function togglePin(actorId,end){if(!project||recording)return;let k=actorId+'|'+end,a=actors.find(a=>a.spec.id===actorId);if(!a)return;
+ if(pins.has(k)){dropPin(k);$('status').textContent='Đã mở khoá '+pinLabel(end)+' của '+actorId}
+ else if(addPin(a,end))$('status').textContent='📌 Đã khoá '+pinLabel(end)+' của '+actorId+' tại chỗ hiện tại · tua sang frame khác rồi chỉnh phần còn lại, K để lưu';
  renderPins();invalidate()}
-function togglePinSelected(){if(!selected||selected.kind!=='joint'){$('status').textContent='Chọn một khớp ở chân hoặc tay rồi bấm O để khoá / mở';return}let end=pinEndFor(selected.name);if(!end){$('status').textContent='Chỉ khoá được bàn chân hoặc bàn tay (chọn khớp ở chân / tay)';return}togglePin(selected.actor,end)}
-function clearPins(){if(!pins.size)return;for(let p of pins.values()){scene.remove(p.marker);p.marker.material.dispose()}pins.clear();renderPins();invalidate();$('status').textContent='Đã mở khoá tất cả bộ phận'}
-// Chạy sau applyDraft mỗi lần vẽ: tay / chân đã khoá được IK kéo về đúng chỗ, giữ nguyên hướng, ghi vào draft để K lưu.
+function togglePinAll(actorId){if(!project||recording)return;let a=actors.find(a=>a.spec.id===actorId);if(!a)return;let all=PIN_ALL.every(n=>pins.has(actorId+'|'+n));
+ if(all){for(let n of PIN_ALL)dropPin(actorId+'|'+n);$('status').textContent='Đã mở khoá cả người '+actorId}
+ else{for(let n of PIN_ALL)addPin(a,n);$('status').textContent='📌 Đã khoá mọi khớp thân, tay, chân của '+actorId+' · chọn một khớp và chỉnh: khớp đó cùng các khớp con đi theo, phần còn lại đứng yên'}
+ renderPins();invalidate()}
+function togglePinSelected(){if(!selected||selected.kind!=='joint'){$('status').textContent='Chọn một khớp rồi bấm O để khoá / mở';return}togglePin(selected.actor,selected.name)}
+function clearPins(){if(!pins.size)return;for(let k of [...pins.keys()])dropPin(k);renderPins();invalidate();$('status').textContent='Đã mở khoá tất cả bộ phận'}
+const sameRot=(r,s)=>!!s&&Math.abs(r.x-s.x)<1e-6&&Math.abs(r.y-s.y)<1e-6&&Math.abs(r.z-s.z)<1e-6;
+// Chạy sau applyDraft mỗi lần vẽ: khớp đã khoá được kéo về đúng chỗ, giữ nguyên hướng, ghi vào draft để K lưu.
+// Khớp khoá mà người dùng đang chỉnh trực tiếp thì khoá đi theo (cùng các khớp khoá nằm dưới nó).
 function applyPins(){if(!pins.size)return;for(let p of pins.values())p.marker.visible=!recording;if(playing||recording)return;scene.updateMatrixWorld(true);
- for(let p of pins.values()){let a=actors.find(a=>a.spec.id===p.actor);if(!a){p.marker.visible=false;continue}let {upper,mid,end}=limbOf(a,p.end);if(!upper||!mid||!end)continue;
-  if(drag?.ik&&drag.ik.end===end){p.pos=worldPos(end);p.q=end.getWorldQuaternion(new T.Quaternion());p.marker.position.copy(p.pos);continue}
-  let cur=worldPos(end);if(cur.distanceTo(p.pos)<2e-3&&end.getWorldQuaternion(new T.Quaternion()).angleTo(p.q)<.01)continue;
-  let A=worldPos(upper),B=worldPos(mid),dir=p.pos.clone().sub(A).normalize(),bend=B.clone().sub(A);bend.addScaledVector(dir,-bend.dot(dir));
-  if(bend.lengthSq()<1e-8)bend.set(0,0,p.end.endsWith('ankle')?1:-1).applyQuaternion(a.root.getWorldQuaternion(new T.Quaternion()));
-  solveIK({upper,mid,end,one:false,bend:bend.normalize(),initialDirection:dir},p.pos);
+ let list=[...pins.values()].map(p=>({p,a:actors.find(a=>a.spec.id===p.actor)})).filter(({p,a})=>{if(!a||!a.joints[p.end]){p.marker.visible=false;return false}return true});
+ let edited=list.filter(({p,a})=>{let g=a.joints[p.end],d=draft.get(g);if(p.end==='hips'){let dr=draft.get(a.root);if(drag?.ik?.root===a.root||(dr&&p.solvedRoot&&dr.p.distanceTo(p.solvedRoot)>1e-6))return true}return (drag?.ik&&(drag.ik.end===g||drag.ik.eff===g))||(d&&p.solved&&!sameRot(d.r,p.solved))});
+ list.sort((x,y)=>pinDepth(x.a,x.p.end)-pinDepth(y.a,y.p.end));
+ let warn=null;
+ for(let {p,a} of list){let end=a.joints[p.end];
+  if(edited.some(e=>e.a===a&&isUnder(a,p.end,e.p.end))){p.pos=worldPos(end);p.q=end.getWorldQuaternion(new T.Quaternion());p.marker.position.copy(p.pos);p.solved=end.rotation.clone();if(p.end==='hips')p.solvedRoot=a.root.position.clone();continue}
+  // hông khoá: dời gốc nhân vật để hông về đúng chỗ (cả người đứng yên)
+  if(p.end==='hips'){let d=p.pos.clone().sub(worldPos(end));if(d.lengthSq()>1e-10){let inv=a.root.parent.matrixWorld.clone().invert(),w=a.root.getWorldPosition(new T.Vector3()).add(d);a.root.position.copy(w.applyMatrix4(inv));a.root.updateWorldMatrix(false,true);rememberNode(a.root)}p.solvedRoot=a.root.position.clone()}
+  let cur=worldPos(end);if(cur.distanceTo(p.pos)<2e-3&&end.getWorldQuaternion(new T.Quaternion()).angleTo(p.q)<.01){p.solved=end.rotation.clone();p.marker.material.color.setHex(0xff3b5c);continue}
+  let free=freeAncestors(a,p.end),chain=pinChain(p.end).filter(n=>free.has(n)).map(n=>a.joints[n]).filter(Boolean),limb=/_(wrist|ankle)$/.test(p.end)&&chain.length===2;
+  if(limb){let [upper,mid]=chain,A=worldPos(upper),B=worldPos(mid),dir=p.pos.clone().sub(A).normalize(),bend=B.clone().sub(A);bend.addScaledVector(dir,-bend.dot(dir));
+   if(bend.lengthSq()<1e-8)bend.set(0,0,p.end.endsWith('ankle')?1:-1).applyQuaternion(a.root.getWorldQuaternion(new T.Quaternion()));
+   solveIK({upper,mid,end,one:false,bend:bend.normalize(),initialDirection:dir},p.pos)}
+  else if(chain.length)solveChain(chain,end,p.pos);
+  chain.forEach(rememberNode);
   let before=end.rotation.clone(),pq=end.parent.getWorldQuaternion(new T.Quaternion());end.quaternion.copy(pq.invert().multiply(p.q));let next=end.rotation.clone();for(let ax of ['x','y','z'])next[ax]+=Math.round((before[ax]-next[ax])/(2*Math.PI))*2*Math.PI;end.rotation.copy(next);end.updateWorldMatrix(false,true);
-  rememberNode(upper);rememberNode(mid);rememberNode(end);
-  let miss=worldPos(end).distanceTo(p.pos);p.marker.material.color.setHex(miss>.003?0xffa31a:0xff3b5c);if(miss>.003)$('status').textContent=`📌 ${pinLabel(p.end)} của ${p.actor} thiếu ${(miss*100).toFixed(1)} cm mới với tới · hạ hông hoặc kéo người lại gần`}}
+  rememberNode(end);p.solved=end.rotation.clone();scene.updateMatrixWorld(true);
+  let miss=worldPos(end).distanceTo(p.pos);p.marker.material.color.setHex(miss>.003?0xffa31a:0xff3b5c);if(miss>.003&&!warn)warn=`📌 ${pinLabel(p.end)} của ${p.actor} lệch ${(miss*100).toFixed(1)} cm so với chỗ khoá · mở khoá khớp phía trên hoặc kéo người lại gần`}
+ if(warn)$('status').textContent=warn}
 let pinsKey='';
 function renderPins(){let host=$('pinRows');if(!host)return;pinsKey=actors.map(a=>a.spec.id).join(',');host.replaceChildren();
- for(let a of actors){let row=document.createElement('div');row.className='row pinrow';let b=document.createElement('b');b.textContent=a.spec.id;row.append(b);
-  for(let [end,label] of PIN_LIMBS){let btn=document.createElement('button');btn.textContent=label;btn.title=(pins.has(a.spec.id+'|'+end)?'Mở khoá ':'Khoá ')+label+' của '+a.spec.id;btn.classList.toggle('on',pins.has(a.spec.id+'|'+end));btn.onclick=()=>{togglePin(a.spec.id,end);btn.blur()};row.append(btn)}
+ const btn=(label,on,title,fn)=>{let b=document.createElement('button');b.textContent=label;b.title=title;b.classList.toggle('on',on);b.onclick=()=>{fn();b.blur()};return b};
+ for(let a of actors){let row=document.createElement('div');row.className='row pinrow';row.style.cssText='display:grid;margin-bottom:6px';let h=document.createElement('b');h.textContent=a.spec.id;h.style.gridColumn='1/-1';row.append(h);
+  for(let [end,label] of PIN_QUICK){let on=pins.has(a.spec.id+'|'+end);row.append(btn(label,on,(on?'Mở khoá ':'Khoá ')+jointVN(end)+' của '+a.spec.id,()=>togglePin(a.spec.id,end)))}
+  let all=PIN_ALL.every(n=>pins.has(a.spec.id+'|'+n));row.append(btn('Cả người',all,all?'Mở khoá mọi khớp của '+a.spec.id:'Khoá mọi khớp thân, tay, chân của '+a.spec.id,()=>togglePinAll(a.spec.id)));
+  let extra=[...pins.values()].filter(p=>p.actor===a.spec.id&&!PIN_QUICK.some(q=>q[0]===p.end));
+  if(extra.length&&!all)for(let p of extra)row.append(btn('✕ '+jointVN(p.end),true,'Mở khoá '+jointVN(p.end),()=>togglePin(a.spec.id,p.end)));
+  else if(extra.length&&all){let n=extra.filter(p=>!PIN_ALL.includes(p.end));for(let p of n)row.append(btn('✕ '+jointVN(p.end),true,'Mở khoá '+jointVN(p.end),()=>togglePin(a.spec.id,p.end)))}
   host.append(row)}
- $('clearPins').disabled=!pins.size;$('pinTag').textContent=pins.size?pins.size+' đang khoá':'O'}
+ $('clearPins').disabled=!pins.size;$('pinTag').textContent=pins.size?pins.size+' đang khoá':'O';syncPinBtn()}
+// Nút "Khoá khớp": chọn khớp nào thì bấm một lần là khoá / mở khoá khớp đó.
+function syncPinBtn(){let j=selected?.kind==='joint'?selected:null,on=!!j&&pins.has(j.actor+'|'+j.name),name=j?jointVN(j.name):'';
+ for(let [id,long] of [['pinSelBtn',false],['pinSelBtn2',true]]){let b=$(id);if(!b)continue;b.disabled=!j||recording;b.classList.toggle('on',on);
+  let txt=!j?(long?'📌 Khoá khớp đang chọn (chọn một khớp trước)':'📌 Khoá khớp'):on?(long?'🔓 Mở khoá '+name+' của '+j.actor:'🔓 Mở khoá'):(long?'📌 Khoá '+name+' của '+j.actor:'📌 Khoá khớp');
+  if(b.firstChild?.nodeType===3)b.firstChild.textContent=txt;else b.prepend(txt);b.title=j?(on?'Mở khoá ':'Khoá ')+name+' của '+j.actor+' (O)':'Chọn một khớp rồi bấm để khoá / mở khoá (O)'}}
+for(let id of ['pinSelBtn','pinSelBtn2'])$(id)?.addEventListener('click',e=>{togglePinSelected();syncPinBtn();e.currentTarget.blur()});
 // IK thân: hông (hoặc khớp háng) = kéo cả người; cột sống / ngực / cổ / đầu = uốn chuỗi cột sống; vai / xương đòn = nhún vai.
 const SPINE_IK={spine:['chest',['spine']],chest:['chest',['spine']],neck:['neck',['spine','chest']],head:['head',['spine','chest','neck']]};
 function beginBodyIK(s,e){let a=actors.find(a=>a.spec.id===s.actor);if(!a)return null;let n=s.kind==='actor'?'hips':s.name,m=/^([LR])_(clavicle|shoulder|hip)$/.exec(n||'');
@@ -650,7 +692,7 @@ Object.assign(window.ams,{glb:()=>makeGLB(project),bvh:id=>makeBVH(project,id),f
 const VN_BASE={hips:'Hông (gốc)',spine:'Lưng',chest:'Ngực',neck:'Cổ',head:'Đầu',clavicle:'Xương đòn',shoulder:'Vai',elbow:'Khuỷu tay',forearm:'Cẳng tay',wrist:'Cổ tay',hip:'Háng',knee:'Gối',ankle:'Cổ chân'},FINGER_VN=['cái','trỏ','giữa','áp út','út'];
 function jointVN(n){let m=/^([LR])_(.+)$/.exec(n),side=m?(m[1]==='L'?' trái':' phải'):'',b=m?m[2]:n,f;if(f=/^finger(\d)_(\d)$/.exec(b))return `Ngón ${FINGER_VN[+f[1]]} đốt ${+f[2]+1}${side}`;if(f=/^toe(\d)_(\d)$/.exec(b))return `Ngón chân ${+f[1]+1} đốt ${+f[2]+1}${side}`;return (VN_BASE[b]||b)+side}
 {const _sp=syncPicker;syncPicker=function(...a){let r=_sp.apply(this,a);for(let o of $('jointPick').options)if(o.value&&o.value!=='$root'&&o.textContent===o.value)o.textContent=`${jointVN(o.value)} · ${o.value}`;return r}}
-{const cap=document.querySelector('.selhead .cap'),_sel=select;select=function(s,...a){let r=_sel.call(this,s,...a);cap.textContent=s?.kind==='joint'?'Đang chọn · '+jointVN(s.name):'Đang chọn';$('selection').title=$('selection').textContent;markOwnKeys();return r}}
+{const cap=document.querySelector('.selhead .cap'),_sel=select;select=function(s,...a){let r=_sel.call(this,s,...a);syncPinBtn();cap.textContent=s?.kind==='joint'?'Đang chọn · '+jointVN(s.name):'Đang chọn';$('selection').title=$('selection').textContent;markOwnKeys();return r}}
 syncPicker();
 let hover=null,hoverEv=null,hoverRaf=0;
 // --- lights + toon materials (3 tones), light follows the camera so every angle reads well
