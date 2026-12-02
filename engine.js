@@ -195,11 +195,15 @@ function alignBone(g,from,to){if(from.lengthSq()<1e-12||to.lengthSq()<1e-12)retu
 // ---- Giới hạn khớp: mọi thao tác xoay đều nằm trong biên độ thật của khớp (bảng LIMITS trong core.js) ----
 const jointNameCache=new WeakMap();
 function jointNameOfGroup(g){if(jointNameCache.has(g))return jointNameCache.get(g);let n=null;for(let a of actors)for(let [k,j] of Object.entries(a.joints))if(j===g)n=k;jointNameCache.set(g,n);return n}
-function clampJoint(g){let n=jointNameOfGroup(g);if(!n)return false;let ch=false;
- for(let ax of ['x','y','z']){let l=jointLimit(n,ax);if(!l)continue;let v=g.rotation[ax]/rad,w=((v+180)%360+360)%360-180;
-  if([v,w,w-360,w+360].some(c=>c>=l[0]-1e-6&&c<=l[1]+1e-6))continue;
-  let dist=b=>Math.abs(((w-b+180)%360+360)%360-180),c=dist(l[0])<=dist(l[1])?l[0]:l[1];g.rotation[ax]=c*rad;ch=true}
- if(ch)g.updateWorldMatrix(false,true);return ch}
+// Một hướng có hai cách ghi Euler XYZ: (x,y,z) và (x+180°, 180°−y, z+180°). Chỉ chặn khi CẢ HAI cách đều ra ngoài biên độ;
+// nếu cách thứ hai nằm trong biên độ thì đổi sang cách ghi đó (hướng khớp không đổi), tránh giật tay / chân sai chỗ.
+function clampJoint(g){let n=jointNameOfGroup(g);if(!n)return false;let lim={};for(let ax of ['x','y','z'])lim[ax]=jointLimit(n,ax);if(!lim.x&&!lim.y&&!lim.z)return false;
+ const r=g.rotation,D=180/Math.PI,cands=[[r.x*D,r.y*D,r.z*D],[r.x*D+180,180-r.y*D,r.z*D+180]];
+ const fit=(v,l)=>{if(!l)return {v,bad:0};let w=((v+180)%360+360)%360-180,opts=[v,w,w-360,w+360].filter(c=>c>=l[0]-1e-6&&c<=l[1]+1e-6);if(opts.length)return {v:opts.reduce((a,b)=>Math.abs(b-v)<Math.abs(a-v)?b:a),bad:0};
+  let dist=b=>Math.abs(((w-b+180)%360+360)%360-180),c=dist(l[0])<=dist(l[1])?l[0]:l[1];return {v:c,bad:dist(c)}};
+ let best=null;for(let c of cands){let f=['x','y','z'].map((ax,k)=>fit(c[k],lim[ax])),bad=f.reduce((s,o)=>s+o.bad,0);if(!best||bad<best.bad-1e-9)best={f,bad}}
+ let out=best.f.map(o=>o.v/D),ch=['x','y','z'].some((ax,k)=>Math.abs(out[k]-r[ax])>1e-9);
+ if(ch){r.set(out[0],out[1],out[2]);g.updateWorldMatrix(false,true)}return ch}
 // xoay g thêm một góc quanh trục thế giới, giữ Euler liền mạch
 function turnWorld(g,axis,ang){let dq=new T.Quaternion().setFromAxisAngle(axis,ang),before=g.rotation.clone(),w=g.getWorldQuaternion(new T.Quaternion()),parent=g.parent.getWorldQuaternion(new T.Quaternion());g.quaternion.copy(parent.invert().multiply(dq).multiply(w));let next=g.rotation.clone();for(let ax of ['x','y','z'])next[ax]+=Math.round((before[ax]-next[ax])/(2*Math.PI))*2*Math.PI;g.rotation.copy(next);g.updateWorldMatrix(false,true)}
 // IK 2 đoạn kiểu bản lề: khuỷu / gối CHỈ gập quanh trục X của nó (khuỷu âm, gối dương, trong giới hạn, không gập ngược),
