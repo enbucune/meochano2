@@ -197,12 +197,15 @@ const jointNameCache=new WeakMap();
 function jointNameOfGroup(g){if(jointNameCache.has(g))return jointNameCache.get(g);let n=null;for(let a of actors)for(let [k,j] of Object.entries(a.joints))if(j===g)n=k;jointNameCache.set(g,n);return n}
 // Một hướng có hai cách ghi Euler XYZ: (x,y,z) và (x+180°, 180°−y, z+180°). Chỉ chặn khi CẢ HAI cách đều ra ngoài biên độ;
 // nếu cách thứ hai nằm trong biên độ thì đổi sang cách ghi đó (hướng khớp không đổi), tránh giật tay / chân sai chỗ.
-function clampJoint(g){let n=jointNameOfGroup(g);if(!n)return false;let lim={};for(let ax of ['x','y','z'])lim[ax]=jointLimit(n,ax);if(!lim.x&&!lim.y&&!lim.z)return false;
+function jointFit(g){let n=jointNameOfGroup(g);if(!n)return null;let lim={};for(let ax of ['x','y','z'])lim[ax]=jointLimit(n,ax);if(!lim.x&&!lim.y&&!lim.z)return null;
  const r=g.rotation,D=180/Math.PI,cands=[[r.x*D,r.y*D,r.z*D],[r.x*D+180,180-r.y*D,r.z*D+180]];
  const fit=(v,l)=>{if(!l)return {v,bad:0};let w=((v+180)%360+360)%360-180,opts=[v,w,w-360,w+360].filter(c=>c>=l[0]-1e-6&&c<=l[1]+1e-6);if(opts.length)return {v:opts.reduce((a,b)=>Math.abs(b-v)<Math.abs(a-v)?b:a),bad:0};
   let dist=b=>Math.abs(((w-b+180)%360+360)%360-180),c=dist(l[0])<=dist(l[1])?l[0]:l[1];return {v:c,bad:dist(c)}};
  let best=null;for(let c of cands){let f=['x','y','z'].map((ax,k)=>fit(c[k],lim[ax])),bad=f.reduce((s,o)=>s+o.bad,0);if(!best||bad<best.bad-1e-9)best={f,bad}}
- let out=best.f.map(o=>o.v/D),ch=['x','y','z'].some((ax,k)=>Math.abs(out[k]-r[ax])>1e-9);
+ return {bad:best.bad,out:best.f.map(o=>o.v/D)}}
+// độ vượt biên độ (độ) của khớp ở hướng hiện tại, 0 = hợp lệ
+function limitBad(g){let f=jointFit(g);return f?f.bad:0}
+function clampJoint(g){let f=jointFit(g);if(!f)return false;let r=g.rotation,out=f.out,ch=['x','y','z'].some((ax,k)=>Math.abs(out[k]-r[ax])>1e-9);
  if(ch){r.set(out[0],out[1],out[2]);g.updateWorldMatrix(false,true)}return ch}
 // xoay g thêm một góc quanh trục thế giới, giữ Euler liền mạch
 function turnWorld(g,axis,ang){let dq=new T.Quaternion().setFromAxisAngle(axis,ang),before=g.rotation.clone(),w=g.getWorldQuaternion(new T.Quaternion()),parent=g.parent.getWorldQuaternion(new T.Quaternion());g.quaternion.copy(parent.invert().multiply(dq).multiply(w));let next=g.rotation.clone();for(let ax of ['x','y','z'])next[ax]+=Math.round((before[ax]-next[ax])/(2*Math.PI))*2*Math.PI;g.rotation.copy(next);g.updateWorldMatrix(false,true)}
@@ -217,12 +220,20 @@ function aimHinge(upper,mid,child,dir){let A=worldPos(upper),B=worldPos(mid),u=B
  th=Math.max(lim[0],Math.min(lim[1],knee?th:-th));mid.rotation.set(th*rad,0,0);mid.updateWorldMatrix(false,true);
  if(!upper||Math.abs(th)<.5)return;let f=worldPos(child).sub(worldPos(mid)),a=f.addScaledVector(u,-f.dot(u)),b=dir.clone().addScaledVector(u,-dir.dot(u));
  if(a.lengthSq()>1e-10&&b.lengthSq()>1e-10)turnWorld(upper,u,Math.atan2(new T.Vector3().crossVectors(a,b).dot(u),a.dot(b)))}
-// IK 2 đoạn kiểu bản lề: khuỷu / gối CHỈ gập quanh trục X của nó (khuỷu âm, gối dương, trong giới hạn, không gập ngược),
-// vai / háng ngắm cả chuỗi vào đích theo cung ngắn nhất rồi xoay quanh trục chuỗi để khuỷu / gối giữ đúng mặt phẳng gập ban đầu.
-function solveIK(ik,target){let {upper,mid,end,one}=ik;let A=worldPos(upper);
- if(one){let B=worldPos(mid),u=target.clone().sub(A);if(u.lengthSq()<1e-12)return;alignBone(upper,B.sub(A),u);clampJoint(upper);return}
+// Vai / háng vượt biên độ: xoay quanh trục (khớp trên → đích) — bàn tay / bàn chân vẫn đúng chỗ — tìm góc xoay nhỏ nhất
+// làm khớp hợp lệ, thay vì kẹp từng trục Euler (kẹp kiểu đó làm tay lệch khỏi đích và giật).
+function fitTwist(upper,u,maxAng=Math.PI){if(limitBad(upper)<.01)return true;if(u.lengthSq()<1e-10)return false;u=u.clone().normalize();const base=upper.rotation.clone(),at=ang=>{upper.rotation.copy(base);upper.updateWorldMatrix(false,true);if(ang)turnWorld(upper,u,ang);return limitBad(upper)<.01};
+ for(let k=1;k*5*rad<=maxAng+1e-9;k++)for(let sg of [1,-1]){let hi=sg*k*5*rad;if(at(hi)){let lo=sg*(k-1)*5*rad;for(let i=0;i<8;i++){let m=(lo+hi)/2;if(at(m))hi=m;else lo=m}at(hi);return true}}
+ at(0);return false}
+// IK 2 đoạn kiểu bản lề: khuỷu / gối CHỈ gập quanh trục X của nó (khuỷu âm, gối dương, trong giới hạn, không gập ngược).
+// Vai / háng ngắm chuỗi vào đích theo cung ngắn nhất, rồi xoay quanh trục chuỗi về hướng gập ik.bend. ik.bend được cập nhật
+// sau mỗi lần giải (hướng khuỷu đi liền mạch theo tay, không bám một hướng cố định lúc bắt đầu kéo nên không vặn / lật bắp tay).
+// Nếu tư thế vượt biên độ vai / háng và không xoay được về hợp lệ (hoặc phải lật bắp tay đột ngột khi tay còn sát chuột) thì giữ tư thế hợp lệ trước đó (tay dừng ở giới hạn, không giật).
+function solveIK(ik,target){let {upper,mid,end,one}=ik;let A=worldPos(upper);const snap=[upper.rotation.clone(),mid.rotation.clone()],wasOk=limitBad(upper)<.01,far=worldPos(end).distanceTo(target)>.08;
+ const finish=u=>{if(fitTwist(upper,u,wasOk&&!far?35*rad:Math.PI))return;if(wasOk){upper.rotation.copy(snap[0]);mid.rotation.copy(snap[1]);upper.updateWorldMatrix(false,true)}else clampJoint(upper)};
+ if(one){let B=worldPos(mid),u=target.clone().sub(A);if(u.lengthSq()<1e-12)return;alignBone(upper,B.sub(A),u);finish(u);return}
  let nm=jointNameOfGroup(mid)||'',knee=/_knee$/.test(nm),lim=jointLimit(nm,'x')||(knee?[-10,160]:[-160,10]),d=target.distanceTo(A);
- mid.rotation.z=0;
+ mid.rotation.y=0;mid.rotation.z=0;
  const distAt=x=>{mid.rotation.x=x;mid.updateWorldMatrix(false,true);return worldPos(end).distanceTo(A)};
  let lo=0,hi=(knee?lim[1]:lim[0])*rad,x;
  if(d>=distAt(lo))x=lo;else if(d<=distAt(hi))x=hi;else{let a=lo,b=hi;for(let i=0;i<28;i++){let m=(a+b)/2;if(distAt(m)>d)a=m;else b=m}x=(a+b)/2}
@@ -230,7 +241,8 @@ function solveIK(ik,target){let {upper,mid,end,one}=ik;let A=worldPos(upper);
  let C=worldPos(end);alignBone(upper,C.sub(A),target.clone().sub(A));
  let u=target.clone().sub(A);if(u.lengthSq()>1e-10&&Math.abs(x)>1e-3&&ik.bend){u.normalize();let kp=worldPos(mid).sub(A),pp=ik.bend.clone();kp.addScaledVector(u,-kp.dot(u));pp.addScaledVector(u,-pp.dot(u));
   if(kp.lengthSq()>1e-10&&pp.lengthSq()>1e-10){kp.normalize();pp.normalize();turnWorld(upper,u,Math.atan2(new T.Vector3().crossVectors(kp,pp).dot(u),kp.dot(pp)))}}
- clampJoint(upper)}
+ finish(target.clone().sub(A));
+ let w=worldPos(end).sub(A),kp=worldPos(mid).sub(A);if(w.lengthSq()>1e-10){w.normalize();kp.addScaledVector(w,-kp.dot(w));if(kp.lengthSq()>1e-8)ik.bend=kp.normalize()}}
 // Khoá khớp: khớp nào cũng khoá được (vị trí + hướng trong không gian). Mỗi khớp khoá được giữ bằng cách xoay
 // các khớp cha nằm giữa nó và khớp khoá gần nhất phía trên (khớp khoá phía trên coi như cố định).
 const PIN_QUICK=[['L_wrist','Tay T'],['R_wrist','Tay P'],['L_ankle','Chân T'],['R_ankle','Chân P'],['L_elbow','Khuỷu T'],['R_elbow','Khuỷu P'],['L_knee','Gối T'],['R_knee','Gối P'],['head','Đầu'],['chest','Ngực'],['hips','Hông']];
