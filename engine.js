@@ -746,8 +746,8 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
  // ---- nạp thư viện 3D (chỉ khi bật lần đầu) ----
  function prep(obj){obj.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false}});return obj}
  function init(){return loading||(loading=(async()=>{say('Đang nạp 3D…');
-  const [R,S,G,F,SU]=await Promise.all([import('./3d/retarget.js?v=5'),import('./3d/stage.js?v=3'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/FBXLoader.js'),import('three/addons/utils/SkeletonUtils.js')]);
-  lib={R,S,gltf:new G.GLTFLoader(),fbx:new F.FBXLoader(),SU};
+  const [R,S,G,F,SU,LM]=await Promise.all([import('./3d/retarget.js?v=5'),import('./3d/stage.js?v=3'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/FBXLoader.js'),import('three/addons/utils/SkeletonUtils.js'),import('./3d/lens.js?v=1')]);
+  lib={R,S,gltf:new G.GLTFLoader(),fbx:new F.FBXLoader(),SU};lens=new LM.LensFX(renderer);
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
   stage=new S.Stage(renderer);group3d=new T.Group();group3d.visible=false;scene.add(group3d);group3d.add(stage.envGroup,stage.propGroup);
   setEnv(envSel.value,false);
@@ -796,7 +796,7 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
   if(n){center.divideScalar(n);center.y=0;let r=1;for(let h of hipsPts)r=Math.max(r,Math.hypot(h[0]-center.x,h[2]-center.z)+1.2);stage.fitShadow(center,r)}
   const hidden=[];for(let a of actors)a.root.traverse(o=>{if(o.isMesh&&o.visible){o.visible=false;hidden.push(o)}});for(let o of props)if(o.visible){o.visible=false;hidden.push(o)}for(let o of shownBlocks)o.visible=true;
   const bg=scene.background,fog=scene.fog,env=scene.environment,tm=renderer.toneMapping,te=renderer.toneMappingExposure,gv=grid.visible,ac=renderer.autoClear;
-  try{scene.background=stage.scene.background;scene.fog=stage.scene.fog;scene.environment=stage.scene.environment;grid.visible=false;group3d.visible=true;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=LS.exposure;applyLights(center);renderer.setRenderTarget(null);renderer.render(scene,camera);
+  try{scene.background=stage.scene.background;scene.fog=stage.scene.fog;scene.environment=stage.scene.environment;grid.visible=false;group3d.visible=true;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=LS.exposure;applyLights(center);drawLens();
    // đánh dấu khớp đang chọn / đang trỏ trên thân 3D
    if(!recording){let sj=selected?.kind==='joint'?jointPos3D(selected.actor,selected.name,markSel.position):null,hj=hover?.kind==='joint'&&!(selected?.actor===hover.actor&&selected?.name===hover.name)?jointPos3D(hover.actor,hover.name,markHov.position):null;
     markSel.visible=!!sj;markHov.visible=!!hj;
@@ -831,6 +831,51 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
  document.body.append(panel);
  lightBtn.onclick=()=>{panel.hidden=!panel.hidden;lightBtn.blur();syncPanel()};
  bar.insertBefore(lightBtn,addBtn);
+
+ // ---- Ống kính: xoá phông + mờ chuyển động (chỉ khi nhìn qua camera quay và khi xuất video) ----
+ // Lấy nét = khoảng cách camera → điểm nhìn, tiêu cự = ống kính: cả hai đã nằm trong key camera nên nét chạy theo key.
+ const ZKEY='ams-3d-lens',ZDEF={dof:true,fstop:2.8,shift:0,mb:true,shutter:180,samples:8};
+ let ZS={...ZDEF,...(()=>{try{return JSON.parse(localStorage.getItem(ZKEY))||{}}catch{return {}}})()};
+ const saveZ=()=>{try{localStorage.setItem(ZKEY,JSON.stringify(ZS))}catch{}};
+ let lens=null;
+ const lensFor=st=>({focus:Math.max(.05,st[2]+ZS.shift),focal:st[6]??DEFAULT_LENS,fstop:ZS.fstop});
+ // đặt lại xương 3D + vật thể theo khung ams vừa evaluate
+ function repose(){scene.updateMatrixWorld(true);
+  for(let a of actors){let r=rigs.get(a.spec.id);if(!r||assign.get(a.spec.id)===BLOCK)continue;lib.R.applyPose(r.rig,worldOf(a),nm=>{let g=a.joints[nm];return g?[g.rotation.x/rad,g.rotation.y/rad,g.rotation.z/rad]:null})}
+  stage.updateProps(props.map(o=>({pos:o.position.toArray(),q:o.quaternion.toArray(),size:o.scale.toArray()})))}
+ function placeCamera(st){camera.position.fromArray(cameraPosition(st));camera.lookAt(st[3],st[4],st[5]);setLens(st[6]);camera.updateMatrixWorld(true)}
+ function lensActive(){return !!lens&&(shotView||recording)&&(ZS.dof||ZS.mb)}
+ function blurActive(){return ZS.mb&&ZS.samples>1&&(recording||(!playing&&!draft.size&&!drag))}
+ function drawLens(){
+  if(!lensActive()){renderer.setRenderTarget(null);renderer.render(scene,camera);return}
+  const st=viewState(),dof=ZS.dof?lensFor(st):null;
+  if(!blurActive()){lens.render(scene,camera,[()=>null],dof);return}
+  const n=Math.round(ZS.samples),span=ZS.shutter/360/project.fps,keyed=!camDraft,camPos=camera.position.clone(),camQ=camera.quaternion.clone(),mm=st[6];
+  const at=k=>Math.max(0,Math.min(project.duration,time+((k+.5)/n-.5)*span));   // màn trập mở đều quanh frame, tư thế key nằm giữa vệt nhoè
+  const samples=[...Array(n)].map((_,k)=>()=>{let t=at(k);evaluate(t);applyDraft();applyPins();repose();
+   if(!keyed)return dof;let s=cameraState(t);placeCamera(s);return ZS.dof?lensFor(s):null});
+  try{lens.render(scene,camera,samples,dof)}
+  finally{evaluate();applyDraft();applyPins();repose();camera.position.copy(camPos);camera.quaternion.copy(camQ);setLens(mm);camera.updateMatrixWorld(true)}}
+ const lensBtn=document.createElement('button');lensBtn.textContent='🎞 Ống kính';lensBtn.title='Xoá phông và mờ chuyển động cho camera quay';
+ const zpanel=document.createElement('div');zpanel.id='p3dLens';zpanel.hidden=true;
+ css.textContent+='#p3dLens{position:fixed;top:52px;right:340px;z-index:50;width:280px;background:var(--panel);border:1px solid var(--line2);border-radius:8px;padding:10px 12px;display:grid;gap:7px;box-shadow:0 8px 24px #0008}#p3dLens label{display:grid;grid-template-columns:110px 1fr 44px;align-items:center;gap:6px;font-size:12px}#p3dLens label.chk{grid-template-columns:auto 1fr}#p3dLens input[type=range]{width:100%;height:auto;padding:0}#p3dLens output{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}#p3dLens b{font-size:12px}#p3dLens .hint{font-size:11px;color:var(--muted);line-height:1.4}';
+ const zin={},zinfo=document.createElement('div');zinfo.className='hint';
+ const ZFIELDS=[['dof','Xoá phông (DOF)'],['fstop','Khẩu độ f/',[1.4,2,2.8,4,5.6,8,11,16,22]],['shift','Dời nét (m)',-3,3,.05],['mb','Mờ chuyển động'],['shutter','Màn trập (°)',45,360,15],['samples','Số mẫu',2,16,1]];
+ zpanel.append(Object.assign(document.createElement('b'),{textContent:'Ống kính camera quay'}));
+ for(let [k,label,a,b,step] of ZFIELDS){let l=document.createElement('label'),i,o=document.createElement('output');
+  if(typeof ZDEF[k]==='boolean'){i=document.createElement('input');i.type='checkbox';l.className='chk';l.append(i,label);i.onchange=()=>{ZS[k]=i.checked;saveZ();syncZ();invalidate()}}
+  else if(Array.isArray(a)){i=document.createElement('select');for(let v of a)i.append(new Option('f/'+v,v));l.append(label,i);i.onchange=()=>{ZS[k]=+i.value;saveZ();syncZ();invalidate()}}
+  else{i=document.createElement('input');i.type='range';i.min=a;i.max=b;i.step=step;l.append(label,i,o);i.oninput=()=>{ZS[k]=+i.value;saveZ();syncZ();invalidate()}}
+  zin[k]={i,o};zpanel.append(l)}
+ const resetZ=document.createElement('button');resetZ.textContent='Về mặc định';resetZ.onclick=()=>{ZS={...ZDEF};saveZ();syncZ();invalidate()};
+ zpanel.append(zinfo,resetZ);
+ function syncZ(){for(let [k,{i,o}] of Object.entries(zin)){let v=ZS[k];if(i.type==='checkbox')i.checked=!!v;else i.value=v;if(o)o.textContent=k==='shift'?(v>0?'+':'')+(+v).toFixed(2):String(v)}
+  let st=project?(camDraft||cameraState()):null,f=st&&lensFor(st);
+  zinfo.textContent=(f?`Đang lấy nét ở ${f.focus.toFixed(2)} m (điểm nhìn của camera${ZS.shift?' + dời nét':''}) · ống ${(+f.focal).toFixed(0)}mm f/${ZS.fstop}. `:'')+'Chỉ hiện khi nhìn qua camera quay (phím 0) và khi xuất video. Mờ chuyển động hiện khi dừng phát; lúc đang phát chỉ có xoá phông cho nhẹ máy.'}
+ document.body.append(zpanel);
+ lensBtn.onclick=()=>{zpanel.hidden=!zpanel.hidden;if(!zpanel.hidden)panel.hidden=true;lensBtn.blur();syncZ()};
+ {const _lb=lightBtn.onclick;lightBtn.onclick=()=>{_lb();if(!panel.hidden)zpanel.hidden=true}}
+ bar.insertBefore(lensBtn,addBtn);
 
  // ---- Camera dễ điều khiển hơn ----
  // Trackpad Mac: 2 ngón = xoay quanh, Shift + 2 ngón = dịch, chụm = zoom. Chuột: con lăn vẫn là zoom.
