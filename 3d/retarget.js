@@ -233,6 +233,19 @@ function twoBone(a, b, c, target) {
   turn(b, C2.sub(B2), Cd.sub(B2));
 }
 
+// Xương ForeArm của Mixamo bắt đầu ngay tại khuỷu. Nếu nó nhận cả độ xoắn (khuỷu Y + cẳng tay) thì nếp khuỷu
+// xoay theo mỗi lần lật cổ tay, mặt trong / mặt ngoài khuỷu đổi chỗ. Nên: hướng nếp khuỷu = vai × gập X của khuỷu
+// (bản lề), còn độ xoắn chỉ nhận một phần ở xương cẳng tay; phần còn lại nằm ở bàn tay (Hand lấy hướng cổ tay ams).
+const FOREARM_TWIST = 0.35;
+const _e = new THREE.Euler();
+function forearmQ(w, s, local) {
+  const sh = w.q[s + '_shoulder'], fq = w.q[s + '_forearm'], el = local(s + '_elbow');
+  if (!sh || !Array.isArray(el)) return qa(fq);
+  const crease = qa(sh).multiply(new QT().setFromEuler(_e.set(el[0] * Math.PI / 180, 0, 0)));
+  const twist = crease.clone().invert().multiply(qa(fq));          // phần xoắn + nghiêng còn lại so với bản lề
+  return crease.multiply(new QT().slerp(twist, FOREARM_TWIST));
+}
+
 /**
  * Đặt tư thế cho nhân vật từ kết quả fk của ams.
  * w = { pos: {khớp: [x,y,z]}, q: {khớp: [x,y,z,w]} } (toạ độ thế giới, đã gồm khoá chân).
@@ -253,6 +266,8 @@ export function applyPose(rig, w, fingerCurl, opts = {}) {
 
   for (const m of rig.mapped) {
     const q = w.q[m.ams]; if (!q) continue;
+    const fa = /^([LR])_forearm$/.exec(m.ams);
+    if (fa) { setWorldQ(m.bone, forearmQ(w, fa[1], fingerCurl).multiply(m.M)); continue; }
     setWorldQ(m.bone, qa(q).multiply(m.M));
   }
   for (const f of rig.fingers) {

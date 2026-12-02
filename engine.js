@@ -827,7 +827,7 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
  // ---- nạp thư viện 3D (chỉ khi bật lần đầu) ----
  function prep(obj){obj.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false}});return obj}
  function init(){return loading||(loading=(async()=>{say('Đang nạp 3D…');
-  const [R,S,G,F,SU,LM]=await Promise.all([import('./3d/retarget.js?v=5'),import('./3d/stage.js?v=3'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/FBXLoader.js'),import('three/addons/utils/SkeletonUtils.js'),import('./3d/lens.js?v=1')]);
+  const [R,S,G,F,SU,LM]=await Promise.all([import('./3d/retarget.js?v=6'),import('./3d/stage.js?v=3'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/FBXLoader.js'),import('three/addons/utils/SkeletonUtils.js'),import('./3d/lens.js?v=1')]);
   lib={R,S,gltf:new G.GLTFLoader(),fbx:new F.FBXLoader(),SU};lens=new LM.LensFX(renderer);
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
   stage=new S.Stage(renderer);group3d=new T.Group();group3d.visible=false;scene.add(group3d);group3d.add(stage.envGroup,stage.propGroup);
@@ -1028,7 +1028,7 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
   catch(e){say('Lỗi xuất video 3D: '+e.message);console.error(e)}
   finally{exporting3d=false;recording=false;recordSize=null;resize();$('record').textContent='● Ghi video';draw()}}
  window.addEventListener('click',e=>{if(!e.target.closest?.('#record'))return;e.stopPropagation();e.preventDefault();export3D()},true);
- Object.assign(window.ams,{previs:{get on(){return on},debug:{gizmo,jointPos3D,camera,canvas},env:v=>{envSel.value=v;envSel.onchange()},ready:()=>init(),pickAt:(x,y)=>{let s=pick3D({clientX:x,clientY:y});return s&&s.label}}});
+ Object.assign(window.ams,{previs:{get on(){return on},debug:{gizmo,jointPos3D,camera,canvas,rigs},env:v=>{envSel.value=v;envSel.onchange()},ready:()=>init(),pickAt:(x,y)=>{let s=pick3D({clientX:x,clientY:y});return s&&s.label}}});
 }
 
 /* ======================= v0.24.7: thanh kéo cho khớp, nhân vật, vật thể, camera, chuyển động ======================= */
