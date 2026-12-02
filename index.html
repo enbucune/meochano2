@@ -295,7 +295,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     <div class="card" id="pinCard"><h4>Khoá bộ phận <span class="tag" id="pinTag">O</span></h4>
      <div class="stack"><button id="pinSelBtn2" class="pinsel" disabled>📌 Khoá khớp đang chọn</button><div id="pinRows"></div>
       <button id="clearPins" disabled>Mở khoá tất cả</button>
-      <p class="hint">Khoá giữ khớp đứng yên đúng chỗ (cả vị trí lẫn hướng): tay, chân, khuỷu, gối, đầu, ngực, hông, hoặc chọn bất kỳ khớp nào (kể cả ngón) rồi bấm O. "Cả người" khoá mọi khớp; chỉnh khớp nào thì khớp đó và các khớp con đi theo. Ví dụ: khoá chân trụ ở keyframe trước, tua sang frame sau, kéo cả người hoặc xoay hông / thân: chân đã khoá tự gập theo (IK), rồi bấm K để lưu. Chọn khớp rồi bấm O để khoá / mở nhanh, Shift+O mở hết. Chấm cam: với không tới, kéo người lại gần.</p>
+      <p class="hint">Khoá giữ khớp đứng yên đúng chỗ (cả vị trí lẫn hướng): tay, chân, khuỷu, gối, đầu, ngực, hông, hoặc chọn bất kỳ khớp nào (kể cả ngón) rồi bấm O. "Cả người" khoá mọi khớp. Khớp đã khoá là cố định: kéo người, xoay thân hay IK đều chỉ đi tới giới hạn mà khớp khoá cho phép (xoay thẳng khớp khoá chỉ đổi hướng của nó). Muốn dời khớp khoá thì mở khoá trước. Ví dụ: khoá chân trụ ở keyframe trước, tua sang frame sau, kéo cả người hoặc xoay hông / thân: chân đã khoá tự gập theo (IK), rồi bấm K để lưu. Chọn khớp rồi bấm O để khoá / mở nhanh, Shift+O mở hết. Chấm cam: với không tới, kéo người lại gần.</p>
      </div>
     </div>
     <div class="card" id="charCard" hidden><h4>Nhân vật <span id="charId" class="tag"></span></h4>
@@ -568,5 +568,5 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </dialog>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-<script type="module" src="./engine.js?v=0.29.0"></script>
+<script type="module" src="./engine.js?v=0.30.1"></script>
 </html>
