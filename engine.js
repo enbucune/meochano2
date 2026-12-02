@@ -206,6 +206,17 @@ function clampJoint(g){let n=jointNameOfGroup(g);if(!n)return false;let lim={};f
  if(ch){r.set(out[0],out[1],out[2]);g.updateWorldMatrix(false,true)}return ch}
 // xoay g thêm một góc quanh trục thế giới, giữ Euler liền mạch
 function turnWorld(g,axis,ang){let dq=new T.Quaternion().setFromAxisAngle(axis,ang),before=g.rotation.clone(),w=g.getWorldQuaternion(new T.Quaternion()),parent=g.parent.getWorldQuaternion(new T.Quaternion());g.quaternion.copy(parent.invert().multiply(dq).multiply(w));let next=g.rotation.clone();for(let ax of ['x','y','z'])next[ax]+=Math.round((before[ax]-next[ax])/(2*Math.PI))*2*Math.PI;g.rotation.copy(next);g.updateWorldMatrix(false,true)}
+// Khuỷu / gối là bản lề: chỉ gập quanh trục X của chính nó, y = z = 0.
+function isHinge(g){return /_(elbow|knee)$/.test(jointNameOfGroup(g)||'')}
+function hingeToward(g,from,to,f){let r=g.rotation;r.y=0;r.z=0;g.updateWorldMatrix(false,true);let ax=new T.Vector3(1,0,0).applyQuaternion(g.getWorldQuaternion(new T.Quaternion())),a=from.clone().addScaledVector(ax,-from.dot(ax)),b=to.clone().addScaledVector(ax,-to.dot(ax));
+ if(a.lengthSq()>1e-10&&b.lengthSq()>1e-10)r.x+=Math.atan2(new T.Vector3().crossVectors(a,b).dot(ax),a.dot(b))*f;g.updateWorldMatrix(false,true);clampJoint(g)}
+// Khuỷu / gối đang khoá: chỉ gập bản lề cho đúng góc giữa bắp tay và hướng cẳng tay lúc khoá (dir), rồi xoay vai / háng
+// quanh trục bắp tay để cẳng tay chỉ đúng hướng đó. Không ép hướng xoay 3D của khuỷu (tránh vặn khuỷu sai trục).
+function aimHinge(upper,mid,child,dir){let A=worldPos(upper),B=worldPos(mid),u=B.clone().sub(A);if(u.lengthSq()<1e-10)return;u.normalize();
+ let n=jointNameOfGroup(mid)||'',knee=/_knee$/.test(n),lim=jointLimit(n,'x')||(knee?[-10,160]:[-160,10]),th=Math.acos(Math.max(-1,Math.min(1,u.dot(dir))))*(180/Math.PI);
+ th=Math.max(lim[0],Math.min(lim[1],knee?th:-th));mid.rotation.set(th*rad,0,0);mid.updateWorldMatrix(false,true);
+ if(!upper||Math.abs(th)<.5)return;let f=worldPos(child).sub(worldPos(mid)),a=f.addScaledVector(u,-f.dot(u)),b=dir.clone().addScaledVector(u,-dir.dot(u));
+ if(a.lengthSq()>1e-10&&b.lengthSq()>1e-10)turnWorld(upper,u,Math.atan2(new T.Vector3().crossVectors(a,b).dot(u),a.dot(b)))}
 // IK 2 đoạn kiểu bản lề: khuỷu / gối CHỈ gập quanh trục X của nó (khuỷu âm, gối dương, trong giới hạn, không gập ngược),
 // vai / háng ngắm cả chuỗi vào đích theo cung ngắn nhất rồi xoay quanh trục chuỗi để khuỷu / gối giữ đúng mặt phẳng gập ban đầu.
 function solveIK(ik,target){let {upper,mid,end,one}=ik;let A=worldPos(upper);
@@ -260,17 +271,22 @@ function pinNodes(list){let s=new Set();for(let {a} of list){s.add(a.root);for(l
 function pinSnap(nodes){return new Map(nodes.map(g=>[g,{p:g.position.clone(),r:g.rotation.clone()}]))}
 function pinRestore(snap){for(let [g,v] of snap){g.position.copy(v.p);g.rotation.copy(v.r)}scene.updateMatrixWorld(true)}
 function pinMix(a,b,f){for(let [g,v] of a){let w=b.get(g);if(!w)continue;g.position.lerpVectors(v.p,w.p,f);g.rotation.set(v.r.x+(w.r.x-v.r.x)*f,v.r.y+(w.r.y-v.r.y)*f,v.r.z+(w.r.z-v.r.z)*f)}scene.updateMatrixWorld(true)}
+function hingeChild(a,n){let m=/^([LR])_(elbow|knee)$/.exec(n);return m?a.joints[m[1]+(m[2]==='elbow'?'_forearm':'_ankle')]:null}
+function pinAimOk(a,p,end){let hc=hingeChild(a,p.end);if(!hc)return end.getWorldQuaternion(new T.Quaternion()).angleTo(p.q)<.005;
+ let want=hc.position.clone().normalize().applyQuaternion(p.q),got=worldPos(hc).sub(worldPos(end)).normalize();return want.dot(got)>.99999&&Math.abs(end.rotation.y)+Math.abs(end.rotation.z)<1e-6}
 function solvePins(list){let worst=0,bad=null;
  for(let {p,a} of list){let end=a.joints[p.end];
   // hông khoá: dời gốc nhân vật để hông về đúng chỗ (cả người đứng yên)
   if(p.end==='hips'){let d=p.pos.clone().sub(worldPos(end));if(d.lengthSq()>1e-10){let inv=a.root.parent.matrixWorld.clone().invert(),w=a.root.getWorldPosition(new T.Vector3()).add(d);a.root.position.copy(w.applyMatrix4(inv));a.root.updateWorldMatrix(false,true)}}
-  let cur=worldPos(end);if(!(cur.distanceTo(p.pos)<5e-4&&end.getWorldQuaternion(new T.Quaternion()).angleTo(p.q)<.005)){
+  let cur=worldPos(end);if(!(cur.distanceTo(p.pos)<5e-4&&pinAimOk(a,p,end))){
    let free=freeAncestors(a,p.end),chain=pinChain(p.end).filter(n=>free.has(n)).map(n=>a.joints[n]).filter(Boolean),limb=/_(wrist|ankle)$/.test(p.end)&&chain.length===2;
    if(limb){let [upper,mid]=chain,A=worldPos(upper),B=worldPos(mid),dir=p.pos.clone().sub(A).normalize(),bend=B.clone().sub(A);bend.addScaledVector(dir,-bend.dot(dir));
     if(bend.lengthSq()<1e-8)bend.set(0,0,p.end.endsWith('ankle')?1:-1).applyQuaternion(a.root.getWorldQuaternion(new T.Quaternion()));
     solveIK({upper,mid,end,one:false,bend:bend.normalize(),initialDirection:dir},p.pos)}
    else if(chain.length)solveChain(chain,end,p.pos);
-   let before=end.rotation.clone(),pq=end.parent.getWorldQuaternion(new T.Quaternion());end.quaternion.copy(pq.invert().multiply(p.q));let next=end.rotation.clone();for(let ax of ['x','y','z'])next[ax]+=Math.round((before[ax]-next[ax])/(2*Math.PI))*2*Math.PI;end.rotation.copy(next);end.updateWorldMatrix(false,true);
+   let hc=hingeChild(a,p.end);
+   if(hc){let sh=a.joints[p.end.replace(/_(elbow|knee)$/,m=>m==='_elbow'?'_shoulder':'_hip')];aimHinge(free.has(jointNameOfGroup(sh))?sh:null,end,hc,hc.position.clone().normalize().applyQuaternion(p.q))}
+   else{let before=end.rotation.clone(),pq=end.parent.getWorldQuaternion(new T.Quaternion());end.quaternion.copy(pq.invert().multiply(p.q));let next=end.rotation.clone();for(let ax of ['x','y','z'])next[ax]+=Math.round((before[ax]-next[ax])/(2*Math.PI))*2*Math.PI;end.rotation.copy(next);end.updateWorldMatrix(false,true);clampJoint(end)}
    scene.updateMatrixWorld(true)}
   p.solved=end.rotation.clone();
   let miss=worldPos(end).distanceTo(p.pos);p.miss=miss;if(miss>worst){worst=miss;bad=p}}
@@ -315,7 +331,7 @@ function beginBodyIK(s,e){let a=actors.find(a=>a.spec.id===s.actor);if(!a)return
  if(n==='hips'||m?.[2]==='hip')return {plane,last:hit,root:a.root,label:a.spec.id+' (cả người)'};
  let spec=m?[m[1]+'_shoulder',['spine','chest',m[1]+'_clavicle']]:SPINE_IK[n];if(!spec)return null;let eff=a.joints[spec[0]],chain=spec[1].map(k=>a.joints[k]);if(!eff||chain.some(g=>!g))return null;
  return {plane,last:hit,eff,chain,goal:worldPos(eff)}}
-function rotateToward(g,from,to,f){let full=new T.Quaternion().setFromUnitVectors(from,to),dq=new T.Quaternion().slerp(full,f),before=g.rotation.clone(),w=g.getWorldQuaternion(new T.Quaternion()),parent=g.parent.getWorldQuaternion(new T.Quaternion());g.quaternion.copy(parent.invert().multiply(dq).multiply(w));let next=g.rotation.clone();for(let ax of ['x','y','z'])next[ax]+=Math.round((before[ax]-next[ax])/(2*Math.PI))*2*Math.PI;g.rotation.copy(next);g.updateWorldMatrix(false,true);clampJoint(g)}
+function rotateToward(g,from,to,f){if(isHinge(g)){hingeToward(g,from,to,f);return}let full=new T.Quaternion().setFromUnitVectors(from,to),dq=new T.Quaternion().slerp(full,f),before=g.rotation.clone(),w=g.getWorldQuaternion(new T.Quaternion()),parent=g.parent.getWorldQuaternion(new T.Quaternion());g.quaternion.copy(parent.invert().multiply(dq).multiply(w));let next=g.rotation.clone();for(let ax of ['x','y','z'])next[ax]+=Math.round((before[ax]-next[ax])/(2*Math.PI))*2*Math.PI;g.rotation.copy(next);g.updateWorldMatrix(false,true);clampJoint(g)}
 // CCD chia đều độ uốn cho các đốt (mỗi lượt chỉ xoay một nửa) để cột sống cong mềm, không gập ở một đốt.
 function solveChain(chain,eff,goal){for(let it=0;it<16;it++){for(let i=chain.length-1;i>=0;i--){let g=chain[i],p=worldPos(g),from=worldPos(eff).sub(p),to=goal.clone().sub(p);if(from.lengthSq()<1e-10||to.lengthSq()<1e-10)continue;rotateToward(g,from.normalize(),to.normalize(),.5)}if(worldPos(eff).distanceTo(goal)<5e-4)break}}
 function moveBodyIK(ik,e){let hit=cursorRay(e).intersectPlane(ik.plane,new T.Vector3());if(!hit)return;let d=hit.clone().sub(ik.last);ik.last=hit;
@@ -1032,7 +1048,7 @@ CAM_HINT.orbit+=' · bấm khớp để chỉnh';
   catch(e){say('Lỗi xuất video 3D: '+e.message);console.error(e)}
   finally{exporting3d=false;recording=false;recordSize=null;resize();$('record').textContent='● Ghi video';draw()}}
  window.addEventListener('click',e=>{if(!e.target.closest?.('#record'))return;e.stopPropagation();e.preventDefault();export3D()},true);
- Object.assign(window.ams,{previs:{get on(){return on},debug:{gizmo,jointPos3D,camera,canvas,rigs},env:v=>{envSel.value=v;envSel.onchange()},ready:()=>init(),pickAt:(x,y)=>{let s=pick3D({clientX:x,clientY:y});return s&&s.label}}});
+ Object.assign(window.ams,{previs:{get on(){return on},debug:{gizmo,jointPos3D,camera,canvas,rigs,ik:{solveIK,clampJoint,togglePin,applyPins,get actors(){return actors}}},env:v=>{envSel.value=v;envSel.onchange()},ready:()=>init(),pickAt:(x,y)=>{let s=pick3D({clientX:x,clientY:y});return s&&s.label}}});
 }
 
 /* ======================= v0.24.7: thanh kéo cho khớp, nhân vật, vật thể, camera, chuyển động ======================= */
